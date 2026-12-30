@@ -1185,5 +1185,12 @@
   "未识别": "Unidentified",
   "设备告警，请检查打印机": "Printer alert — check the printer",
   "设备报告自动换料": "Printer reported automatic filament switchover",
-  "检测到疑似炒面，请检查打印质量": "Possible spaghetti detected — check print quality"
+  "检测到疑似炒面，请检查打印质量": "Possible spaghetti detected — check print quality",
+  "上游仓库 ↗": "Upstream repo ↗",
+  "已就绪": "Ready",
+  "正在检查本地工具…": "Checking local tools…",
+  "Creality Print：{0} · SolidCraft CLI：{1}": "Creality Print: {0} · SolidCraft CLI: {1}",
+  "未检测": "Not detected",
+  "可用": "Available",
+  "已读取 Creality Hi 自定义耗材预设：{0} 种（260×260×300 mm · 0.4 mm）": "Loaded {0} custom Creality Hi filament presets (260×260×300 mm · 0.4 mm)"
 }

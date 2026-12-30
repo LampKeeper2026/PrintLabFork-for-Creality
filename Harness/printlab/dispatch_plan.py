@@ -12,17 +12,18 @@ def queue_adapter_issues(model, use_ams):
 
 
 def plan(*, model=None, feeding='unknown', permission='unknown', keep_cloud=False):
-    """Use explicit facts only; presence of an AMS does not select its feeding route."""
-    if feeding not in {'ams', 'external', 'unknown'} or permission not in {'unknown', 'granted', 'declined'}:
+    """Use explicit facts only; presence of an AMS/CFS does not select its feeding route."""
+    if feeding not in {'ams', 'cfs', 'external', 'unknown'} or permission not in {'unknown', 'granted', 'declined'}:
         raise core.WorkflowError('Invalid route preference')
     source = 'explicit_argument'
     if not model:
         card = core.read_json(core.ROOT / 'Library/Devices/X2D/device.json', {})
         model = card.get('user_confirmed', {}).get('model') or card.get('model')
         source = 'device_card_not_live'
+    normalized_model = machine_profiles.model_id(model) or None
     result = {
         'scope': 'setup_advice_only', 'executed': False, 'ready_to_print': False,
-        'model': machine_profiles.model_id(model) or None, 'model_source': source,
+        'model': normalized_model, 'model_source': source,
         'feeding': feeding, 'permission_choice': permission,
         'preferred_route': None, 'reasons': [], 'permissions_to_recommend': [],
         'fallback': ['official_studio', 'manual_studio'],
@@ -33,8 +34,33 @@ def plan(*, model=None, feeding='unknown', permission='unknown', keep_cloud=Fals
         'limits': '仅判断本版路线范围；未检查网络、实际权限、设备状态或切片，未修改任务。',
     }
     if not model or feeding == 'unknown':
-        result.update(next_step='confirm_missing_facts',
-                      reasons=['读取已有记录，补齐机型和本次供料方式；不能把检测到 AMS 当作选用 AMS。'])
+        hint = (
+            'Creality Hi の給紙方式（CFS または 外部スプール）を確認してください。TPU 95A は外部スプール必須です。'
+            if normalized_model == 'CREALITY HI'
+            else '读取已有记录，补齐机型和本次供料方式；不能把检测到 AMS 当作选用 AMS。'
+        )
+        result.update(next_step='confirm_missing_facts', reasons=[hint])
+        return result
+    if normalized_model == 'CREALITY HI':
+        feeding_note = (
+            'Creality Hi + CFS 構成です（多色印刷時はパージ量最適化・複数個同時配置を推奨、TPU は外部スプール必須）。'
+            if feeding in {'cfs', 'ams'}
+            else 'Creality Hi + 外部スプール構成です（PETG / PLA / TPU 95A 全素材対応）。'
+        )
+        result.update(
+            preferred_route='creality_print_handoff',
+            next_step='build_and_audit_creality_3mf',
+            fallback=['creality_print_manual', 'orca_slicer_fluidd_stage'],
+            reasons=[
+                feeding_note,
+                'printlab creality build-3mf で Creality Print 7.x/8.x ネイティブ .3mf（(130,130)中央揃え・厳密Enum検証済み）を生成し、Creality Print で目視スライス・送信します。',
+            ],
+            before_dispatch=[
+                'printlab creality audit-3mf でエラー0・警告0・CAD体積誤差<=0.5%とレイアウトPNGを確認する。',
+                'エポキシ樹脂プレートが清掃済み・空であることを確認してから Creality Print または Fluidd (4408) で送信する。',
+            ],
+            limits='Creality Hi オフライン経路判定のみ。プリンタ実機への接続・送信は行いません。',
+        )
         return result
     issues = queue_adapter_issues(model, feeding == 'ams')
     if issues or permission == 'declined' or keep_cloud:

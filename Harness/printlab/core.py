@@ -451,10 +451,73 @@ def build(pid, revision, engine, note=''):
     p = project_path(pid)
     if not re.fullmatch(r"v\d{3,}", revision):
         raise WorkflowError("Revision must be v001-style")
-    if engine not in {"cadquery", "blender"}:
+    if engine not in {"cadquery", "blender", "solidcraft"}:
         raise WorkflowError("Unsupported model engine")
     from . import design
     design.require_if_configured(pid, "views")
+    if engine == "solidcraft":
+        from . import solidcraft_bridge
+        src_dir = p / "Design" / revision
+        source = next((src_dir / name for name in ("model.sc", "model.json", "model.step", "model.stp")
+                       if (src_dir / name).is_file()), None)
+        if source is None:
+            raise WorkflowError("SolidCraft revision requires Design/vNNN/model.sc, model.json, or model.step")
+        out = p / "Exports" / revision / "build.json"
+        if out.exists():
+            raise WorkflowError("Built revisions are immutable; create a new revision")
+        params_file = src_dir / "params.json"
+        params = read_json(params_file, {}) if params_file.is_file() else {}
+        with project_write_lock(p):
+            if out.exists():
+                raise WorkflowError("Built revisions are immutable; create a new revision")
+            out_dir = p / "Exports" / revision
+            prev_dir = p / "Preview" / revision
+            out_dir.mkdir(parents=True, exist_ok=True)
+            prev_dir.mkdir(parents=True, exist_ok=True)
+            exported = solidcraft_bridge.export_design(source, out_dir, quality='fine', params=params or None)
+            solidcraft_bridge.render_snapshots(source, prev_dir, quality='fine', params=params or None)
+            import numpy as np
+            import trimesh
+            from . import constraints
+            envelope = constraints.build_envelope(pid)
+            mesh = trimesh.load(str(out_dir / "model.stl"), force='mesh', allow_remote=False)
+            checks = {
+                'finite': bool(np.isfinite(mesh.vertices).all()),
+                'watertight': bool(mesh.is_watertight),
+                'consistent_winding': bool(mesh.is_winding_consistent),
+                'positive_volume': bool(mesh.volume > 0),
+                'nonzero_dimensions': bool((mesh.extents > 0).all()),
+            }
+            if envelope.get('known'):
+                checks['within_configured_print_volume'] = bool((mesh.extents <= envelope['dimensions_mm']).all())
+            else:
+                checks['within_creality_hi_260x260x300'] = bool((mesh.extents <= [260.0, 260.0, 300.0]).all())
+            manifest = {
+                'engine': 'solidcraft', 'revision': revision, 'built_at': now(),
+                'note': note.strip()[:240] if note else '',
+                'units': {'parameters': 'mm', 'geometry_engine': 'mm', 'stl': 'mm', 'glb': 'm'},
+                'dimensions_mm': [round(float(x), 3) for x in mesh.extents],
+                'volume_mm3': round(float(mesh.volume), 3),
+                'cad_volumes_mm3': exported.get('cad_volumes') or {},
+                'checks': checks, 'verified': all(checks.values()),
+                'target_build_envelope': envelope, 'preview_required': True,
+                'verification_limits': ['SolidCraft geometry checks pass; physical fit requires a test print'],
+                'tools': {'solidcraft_cli': solidcraft_bridge.find_solidcraft().get('cli_path')},
+                'source_sha256': {str(f.relative_to(p).as_posix()): digest(f) for f in sorted(src_dir.rglob('*'))
+                                  if f.is_file() and '__pycache__' not in f.parts},
+                'artifacts': {str(f.relative_to(p).as_posix()): digest(f) for d in (out_dir, prev_dir)
+                              for f in sorted(d.glob('*')) if f.is_file()},
+            }
+            write_json(out, manifest)
+            write_json(prev_dir / 'dimensions.json', {'dimensions_mm': manifest['dimensions_mm'], 'checks': checks})
+            if not manifest['verified']:
+                raise WorkflowError("Model build has failing validation checks")
+            validate_build_lineage(p, revision, manifest)
+            data = read_json(p / "project.json")
+            data.pop("current_job_id", None)
+            data.update(current_revision=revision, status="awaiting_review", updated_at=now())
+            write_json(p / "project.json", data)
+            return manifest
     if not (p / "Design" / revision / "model.py").is_file():
         raise WorkflowError("Design revision is missing model.py")
     out = p / "Exports" / revision / "build.json"
@@ -1104,15 +1167,25 @@ def modeling_status(cfg):
     blender_found = platforms.tool_file_status(cfg.get('blender_path')) == 'found'
     if not blender_found:
         fixes.append('Install Blender separately and set blender_path in Runtime/config.json.')
+    from . import solidcraft_bridge
+    sc = solidcraft_bridge.find_solidcraft(cfg)
     return {'verification': 'module_discovery_and_file_presence_only',
             'missing_mesh_modules': missing, 'cadquery_in_workspace': cadquery,
             'build_python': 'workspace' if internal else 'external_unchecked',
-            'blender_found': blender_found, 'next_steps': fixes}
+            'blender_found': blender_found,
+            'solidcraft_found': sc['available'], 'solidcraft_cli_path': sc['cli_path'],
+            'next_steps': fixes}
 
 
 def doctor():
     cfg = config()
-    required = {"builder": ROOT / "Harness/build_model.py", "slicer": Path(cfg.get("slicer_path") or platforms.tool_defaults()["slicer_path"])}
+    defaults = platforms.tool_defaults()
+    required = {
+        "builder": ROOT / "Harness/build_model.py",
+        "slicer": Path(cfg.get("slicer_path") or defaults["slicer_path"]),
+        "creality_print": Path(cfg.get("creality_print_path") or defaults["creality_print_path"]),
+        "solidcraft_cli": Path(cfg.get("solidcraft_cli_path") or defaults["solidcraft_cli_path"]),
+    }
     for k in ("cad_python", "blender_path"):
         required[k] = Path(cfg[k]) if cfg.get(k) else None
     from . import inspection

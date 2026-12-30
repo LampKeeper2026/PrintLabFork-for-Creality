@@ -130,7 +130,24 @@ def sanitize_device(raw):
 
 
 def device():
-    pid = core.config().get("printer_id")
+    cfg = core.config()
+    if cfg.get("printer_backend") == "creality_hi":
+        from . import creality_hi
+        host = cfg.get("creality_hi_host")
+        if not host:
+            return {
+                "state": "unconfigured",
+                "message": "Creality Hi LAN アドレス未設定（Creality Print 手動受け渡しモード）。",
+                "updated_at": None,
+                "printer": None,
+            }
+        return creality_hi.probe_lan(
+            host,
+            fluidd_port=int(cfg.get("creality_hi_fluidd_port", 4408)),
+            moonraker_port=int(cfg.get("creality_hi_moonraker_port", 7125)),
+            ws_port=int(cfg.get("creality_hi_ws_port", 9999)),
+        )
+    pid = cfg.get("printer_id")
     result = {"state": "unconfigured", "message": "打印机尚未连接；没有实时状态。", "updated_at": None, "printer": None}
     if pid is None:
         return result
@@ -186,6 +203,10 @@ def material_quantity(spool, baseline=None):
 
 
 def inventory():
+    cfg = core.config()
+    if cfg.get("printer_backend") == "creality_hi" or cfg.get("creality_filaments_enabled") is True:
+        from . import creality_hi
+        return creality_hi.inventory(cfg)
     client = None
     try:
         client = Client()

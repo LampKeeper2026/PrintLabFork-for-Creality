@@ -26,14 +26,38 @@ def tool_file_status(path):
         return 'unavailable'
 
 
+def _latest_creality_print_win(programs):
+    base = programs / 'Creality'
+    if base.is_dir():
+        import re
+        dirs = sorted(
+            (d for d in base.glob('Creality Print*') if d.is_dir()),
+            key=lambda d: tuple(int(n) for n in re.findall(r'\d+', d.name)) or (0,),
+            reverse=True,
+        )
+        for d in dirs:
+            exe = d / 'CrealityPrint.exe'
+            if exe.is_file():
+                return str(exe), str(d / 'resources/profiles')
+    fallback = programs / 'Creality/Creality Print 8.0/CrealityPrint.exe'
+    return str(fallback), str(fallback.parent / 'resources/profiles')
+
+
 def tool_defaults():
     if sys.platform == 'win32':
         programs = Path(os.environ.get('ProgramFiles', 'C:/Program Files'))
         slicer = shutil.which('bambu-studio.exe') or str(programs / 'Bambu Studio/bambu-studio.exe')
         blenders = sorted((programs / 'Blender Foundation').glob('Blender */blender.exe'), reverse=True)
         blender = shutil.which('blender.exe') or str(next(iter(blenders), programs / 'Blender Foundation/Blender/blender.exe'))
+        creality_exe, creality_profiles = _latest_creality_print_win(programs)
+        solidcraft_cli = shutil.which('solidcraft-cli.exe') or str(programs / 'SolidCraft/solidcraft-cli.exe')
+        solidcraft_app = shutil.which('solidcraft.exe') or str(programs / 'SolidCraft/solidcraft.exe')
+        orca = shutil.which('orca-slicer.exe') or str(programs / 'OrcaSlicer/orca-slicer.exe')
         return {'slicer_path': slicer, 'blender_path': blender,
-                'slicer_profiles_path': str(Path(slicer).parent / 'resources/profiles')}
+                'slicer_profiles_path': str(Path(slicer).parent / 'resources/profiles'),
+                'creality_print_path': creality_exe, 'creality_profiles_path': creality_profiles,
+                'solidcraft_cli_path': solidcraft_cli, 'solidcraft_app_path': solidcraft_app,
+                'orca_slicer_path': orca}
     # Also support an ordinary user install with no administrator privileges.
     def application(name):
         relative = Path(f'{name}.app/Contents')
@@ -45,9 +69,15 @@ def tool_defaults():
         return system
 
     studio = application('BambuStudio')
+    creality = application('CrealityPrint')
+    solidcraft = application('SolidCraft')
     return {'slicer_path': str(studio / 'MacOS/BambuStudio'),
             'blender_path': str(application('Blender') / 'MacOS/Blender'),
-            'slicer_profiles_path': str(studio / 'Resources/profiles')}
+            'slicer_profiles_path': str(studio / 'Resources/profiles'),
+            'creality_print_path': str(creality / 'MacOS/CrealityPrint'),
+            'creality_profiles_path': str(creality / 'Resources/profiles'),
+            'solidcraft_cli_path': shutil.which('solidcraft-cli') or str(solidcraft / 'MacOS/solidcraft-cli'),
+            'solidcraft_app_path': str(solidcraft / 'MacOS/solidcraft')}
 
 
 def profile_directory(config):

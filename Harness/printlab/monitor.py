@@ -200,7 +200,44 @@ def camera_frame(raw):
 
 def snapshot():
     """Missing geometry and unavailable actuators cannot take down telemetry."""
-    pid = core.config().get('printer_id')
+    cfg = core.config()
+    if cfg.get('printer_backend') == 'creality_hi':
+        host = cfg.get('creality_hi_host')
+        if not host:
+            return dict(state='UNCONFIGURED', model='CREALITY HI', fresh=False, controls=None, job=None), {}
+        from . import creality_hi
+        lan = creality_hi.probe_lan(
+            host,
+            fluidd_port=int(cfg.get('creality_hi_fluidd_port', 4408)),
+            moonraker_port=int(cfg.get('creality_hi_moonraker_port', 7125)),
+            ws_port=int(cfg.get('creality_hi_ws_port', 9999)),
+        )
+        raw = lan.get('printer') or {}
+        if lan.get('state') != 'online' or not raw:
+            return dict(state='OFFLINE', model='CREALITY HI', fresh=False, controls=None, job=None), {}
+        state = state_of(raw)
+        machine = monitor_profile.describe(raw, 'CREALITY HI', {})
+        temperatures = raw.get('temperatures') or {}
+        fields = [n['sensor'] for n in machine['tools']] + [x for x in ('bed', 'chamber')
+                                                            if x in temperatures or x + '_target' in temperatures]
+        temps = {key: number(temperatures.get(key), 1000, -40)
+                 for kind in fields for key in (kind, kind + '_target')}
+        data = dict(
+            state=state, model='CREALITY HI', machine=machine,
+            completed=state in ('COMPLETED', 'FINISH'),
+            run_id=None, name=text(raw.get('name'), 64), fresh=True, age=0,
+            temperatures=temps,
+            task=text(raw.get('current_print'), 256) if state in JOB_STATES else '',
+            progress=number(raw.get('progress')) if state in JOB_STATES else None,
+            layer=number(raw.get('layer_num'), 10**6) if state in JOB_STATES else None,
+            total_layers=number(raw.get('total_layers'), 10**6) if state in JOB_STATES else None,
+            remaining=number(raw.get('remaining_time'), 10**6) if state in ('RUNNING', 'PREPARE') else None,
+            stage='Klipper / Fluidd' if state in JOB_STATES else '',
+            camera=False, printing=(state == 'RUNNING'),
+            controls=None, job=None, alerts=[], slots=[],
+        )
+        return data, raw
+    pid = cfg.get('printer_id')
     if pid is None:
         return dict(state='UNCONFIGURED', fresh=False, controls=None, job=None), {}
     try:

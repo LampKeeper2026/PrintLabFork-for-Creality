@@ -96,6 +96,37 @@ def export(pid, revision, machine, process, filaments, bed_type):
     target_model = core.read_json(profiles[0]).get('printer_model')
     if not isinstance(target_model, str) or not target_model.strip():
         raise core.WorkflowError('Machine profile must identify its target printer model')
+    if machine_profiles.is_creality_model(target_model):
+        from . import creality_hi
+        output = out_dir / 'creality-project.3mf'
+        receipt = out_dir / 'creality-project.json'
+        if output.exists() or receipt.exists():
+            raise core.WorkflowError('Native project already exists; create a new revision')
+        fil_data = core.read_json(profiles[2])
+        fil_name = fil_data.get('name') or (fil_data.get('filament_settings_id') or [profiles[2].stem])[0]
+        proc_data = core.read_json(profiles[1])
+        cad_vols_file = out_dir / 'cad_volumes.json'
+        cad_vols = core.read_json(cad_vols_file, None) if cad_vols_file.is_file() else None
+        with core.project_write_lock(p):
+            if output.exists() or receipt.exists():
+                raise core.WorkflowError('Native project already exists; create a new revision')
+            core.validate_build_lineage(p, revision, manifest)
+            result = creality_hi.build_3mf(
+                [source], output,
+                filament=fil_name,
+                bed_type=bed_type,
+                preview_path=out_dir / 'creality-layout.png',
+                process_overrides={k: v for k, v in proc_data.items() if k in creality_hi.ALLOWED_ENUMS},
+                cad_volumes=cad_vols,
+            )
+            record = {
+                'revision': revision, 'created_at': core.now(), 'source_sha256': core.digest(source),
+                'source_geometry': source_info, 'profiles': {str(f): core.digest(f) for f in profiles},
+                'bed_type_override': bed_type, 'result': result,
+                'purpose': 'editable Creality Print 7.x/8.x project for Creality Hi; not sliced or approved for printing',
+            }
+            core.write_json(receipt, record)
+            return result
     slicer = Path(core.config().get('slicer_path', platforms.tool_defaults()['slicer_path']))
     if not slicer.is_file():
         raise core.WorkflowError('Bambu Studio executable not available')

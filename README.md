@@ -1,8 +1,34 @@
-# PrintLab
+# PrintLab — Creality Hi & SolidCraft Edition
 
-English · [简体中文](README.zh-CN.md)
+English · [简体中文](README.zh-CN.md) · [Creality Hi Setup](docs/CREALITY_HI_SETUP.md) · [SolidCraft Workflow](docs/SOLIDCRAFT_WORKFLOW.md)
 
-Turn an idea into something you can hold.
+Turn an idea into something you can hold — customized for **Creality Hi (`260 × 260 × 300 mm`, `0.4 mm` nozzle, Epoxy Resin Plate, CFS / External Spool)** and **SolidCraft** parametric CAD, forked from [AFangTeam/PrintLab](https://github.com/AFangTeam/PrintLab).
+
+> **Creality Hi & SolidCraft Edition Highlights**
+> - **Native Creality Hi backend (`printlab creality ...`):** Auto-detects Creality Print 7.x / 8.x+, active user UID & custom user filament presets, builds warning-free native Creality Print `.3mf` files centered at `(130, 130)` with strict `CrealityPrint_Slicer.dll` enum enforcement (`seam_slope_type` ∈ `{none, external, all}`), 7 material-tuned process roles (`petg_structural`, `petg_precision`, `petg_enclosure`, `pla_jig`, `pla_fast`, `tpu_flexible`, `abs_enclosure`), CAD-to-3MF volume audit (`≤ 0.5%`), and read-only LAN telemetry over Fluidd (`4408`) / Moonraker (`7125`) / Creality OS WebSocket (`9999`).
+> - **First-class SolidCraft CAD bridge (`printlab solidcraft ...` / `--engine solidcraft`):** Freezes `.sc` / `.json` / `.step` designs into verified PrintLab revisions (`v001`, `v002`, ...) with STL/STEP/3MF/GLB exports, per-body `cad_volumes.json`, and **Blender-free 4-view PNG previews** via `solidcraft-cli snapshot`.
+> - **Conversational Product Design Skill (`3D設計で進めて`):** Includes `.agents/skills/printlab-solidcraft-creality-hi/SKILL.md` combining PrintLab project/material memory, SolidCraft parametric Build-Check-Fix CAD, Creality Hi DFM tolerances, iterative test-coupon feedback, and strict `.3mf` auditing.
+> - **Full upstream compatibility & noncommercial license preservation:** All upstream Bambu Lab safety gates, tests, and attribution (`AFangTeam / 阿方 (Eric)`, **PolyForm Noncommercial License 1.0.0**) are preserved intact. See [LICENSE.md](LICENSE.md) and [NOTICE.txt](NOTICE.txt).
+
+### Creality Hi + SolidCraft Quick Start (Windows PowerShell)
+
+```powershell
+# 1. Install PrintLab venv & Studio UI
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
+
+# 2. Verify Creality Print 7.x/8.x, SolidCraft CLI, and custom filaments
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Harness\bin\printlab.ps1 creality doctor
+
+# 3. Initialize workspace for Creality Hi (add --host 192.168.x.y for LAN Fluidd/WS telemetry)
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Harness\bin\printlab.ps1 creality init-device --bed-type "Epoxy Resin Plate" --nozzle 0.4
+
+# 4. Start PrintLab Studio web workbench (http://127.0.0.1:8018)
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
+```
+
+In your AI coding agent (Antigravity / Codex / Claude Code), say **`「3D設計で進めて」`** to invoke the end-to-end **PrintLab + SolidCraft + Creality Hi** design workflow.
+
+---
 
 ![PrintLab v1.0 — Live 3D printer monitor, 5+1 icon rail, and holographic print progress](docs/images/printlab-v1-home-en.png)
 

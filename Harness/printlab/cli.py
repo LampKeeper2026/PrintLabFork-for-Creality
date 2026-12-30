@@ -161,15 +161,15 @@ def parser():
     b = sub.add_parser("build")
     b.add_argument("project")
     b.add_argument("--revision", required=True)
-    b.add_argument("--engine", choices=["cadquery", "blender"], required=True)
+    b.add_argument("--engine", choices=["cadquery", "blender", "solidcraft"], required=True)
     b.add_argument("--note", default="", help="What changed in this model revision")
-    ep = sub.add_parser("export-project", help="Create and verify an editable Bambu Studio 3MF from the reviewed model")
+    ep = sub.add_parser("export-project", help="Create and verify an editable Bambu Studio or Creality Print 3MF")
     ep.add_argument("project")
     ep.add_argument("--revision")
     ep.add_argument("--machine", required=True)
     ep.add_argument("--process", required=True)
     ep.add_argument("--filament", action="append", required=True)
-    ep.add_argument("--bed-type", required=True, choices=["Textured PEI Plate"])
+    ep.add_argument("--bed-type", required=True, choices=["Textured PEI Plate", "Epoxy Resin Plate", "High Temp Plate", "Cool Plate", "Engineering Plate"])
     ip = sub.add_parser("inspect-project", help="Verify a full editable 3MF; reject geometry-only and sliced packages")
     ip.add_argument("path")
     v = sub.add_parser("preview")
@@ -228,9 +228,53 @@ def parser():
     sub.add_parser("materials", help="Read shared live filament quantities; never resets the full-spool baseline")
     route = sub.add_parser('dispatch-plan', help='Read-only route advice before configuring permissions; never sends')
     route.add_argument('--model', help='Actual printer model; defaults to saved device card')
-    route.add_argument('--feeding', choices=['ams', 'external', 'unknown'], default='unknown')
+    route.add_argument('--feeding', choices=['ams', 'cfs', 'external', 'unknown'], default='unknown')
     route.add_argument('--bambuddy-permission', choices=['unknown', 'granted', 'declined'], default='unknown')
     route.add_argument('--keep-cloud', action='store_true', help='User explicitly wants to preserve cloud functions')
+    creality_parser = sub.add_parser('creality', help='Creality Hi (260x260x300, Creality Print 7.x/8.x) tools; never auto-prints')
+    creality_sub = creality_parser.add_subparsers(dest='creality_command', required=True)
+    creality_sub.add_parser('doctor', help='Verify Creality Print, SolidCraft, user filaments and optional LAN reachability')
+    creality_init = creality_sub.add_parser('init-device', help='Configure workspace device card & backend for Creality Hi')
+    creality_init.add_argument('--host', help='Optional Creality Hi LAN IP/hostname (for Fluidd 4408 / WS 9999 read-only status)')
+    creality_init.add_argument('--cfs-units', type=int, default=0, help='Number of connected CFS units (0-4)')
+    creality_init.add_argument('--bed-type', default='Epoxy Resin Plate', choices=['Epoxy Resin Plate', 'Textured PEI Plate', 'High Temp Plate', 'Cool Plate', 'Engineering Plate'])
+    creality_init.add_argument('--nozzle', type=float, default=0.4, help='Installed nozzle diameter in mm')
+    creality_init.add_argument('--expect-sha', help='Current device card SHA, or omit to use latest')
+    creality_sub.add_parser('filaments', help='List detected Creality Print custom user filament presets for Creality Hi')
+    creality_sub.add_parser('roles', help='List built-in Creality Hi material/process roles')
+    creality_build = creality_sub.add_parser('build-3mf', help='Build and audit a native Creality Print 7.x/8.x .3mf centered at (130, 130)')
+    creality_build.add_argument('project', help='Project ID/name, or pass --input directly')
+    creality_build.add_argument('--revision', help='Project revision (defaults to current_revision)')
+    creality_build.add_argument('--input', action='append', help='Explicit STL/3MF/OBJ input mesh path(s)')
+    creality_build.add_argument('--output', help='Output .3mf path (defaults inside project Print/CrealityHi/)')
+    creality_build.add_argument('--filament', help='Creality Print user filament preset name')
+    creality_build.add_argument('--role', default='petg_structural', choices=['petg_structural', 'petg_precision', 'petg_enclosure', 'pla_jig', 'pla_fast', 'tpu_flexible', 'abs_enclosure'])
+    creality_build.add_argument('--bed-type', default='Epoxy Resin Plate', choices=['Epoxy Resin Plate', 'Textured PEI Plate', 'High Temp Plate', 'Cool Plate', 'Engineering Plate'])
+    creality_build.add_argument('--support', choices=['on', 'off'])
+    creality_build.add_argument('--seam', help='Seam setting as position:slope_type (e.g. aligned:none, aligned:external, aligned:all)')
+    creality_build.add_argument('--xy-hole', type=float, help='XY hole shrinkage compensation in mm (e.g. 0.05 PETG, 0.08 PLA jig)')
+    creality_build.add_argument('--gap', type=float, default=9.0, help='Minimum spacing between parts in mm')
+    creality_build.add_argument('--margin', type=float, default=10.0, help='Build plate edge margin in mm')
+    creality_build.add_argument('--preview', help='Optional PNG layout preview path')
+    creality_audit = creality_sub.add_parser('audit-3mf', help='Audit a Creality Print .3mf for Creality Hi rules and strict enums')
+    creality_audit.add_argument('path', help='Path to .3mf file')
+    creality_audit.add_argument('--cad-volumes', help='Optional JSON file mapping part names to CAD volumes (mm^3)')
+    creality_status = creality_sub.add_parser('status', help='Read-only Creality Hi LAN status probe (Fluidd 4408 / WS 9999)')
+    creality_status.add_argument('--host', help='Creality Hi LAN IP/hostname (defaults to Runtime/config.json)')
+    creality_open = creality_sub.add_parser('open', help='Open an audited .3mf in Creality Print for human review (never prints)')
+    creality_open.add_argument('path', help='Audited .3mf file path')
+
+    sc_parser = sub.add_parser('solidcraft', help='SolidCraft parametric CAD CLI/MCP workflow bridge')
+    sc_sub = sc_parser.add_subparsers(dest='solidcraft_command', required=True)
+    sc_sub.add_parser('check', help='Verify SolidCraft CLI, desktop app and built-in modeling skills')
+    sc_eval = sc_sub.add_parser('eval', help='Headlessly evaluate a SolidCraft .sc/.json/.step design')
+    sc_eval.add_argument('design', help='Path to .sc, .json script, or .step file')
+    sc_import = sc_sub.add_parser('import', help='Freeze a SolidCraft .sc/.json/.step design into a verified PrintLab revision')
+    sc_import.add_argument('project', help='Project ID or name')
+    sc_import.add_argument('--revision', required=True, help='v001-style immutable revision')
+    sc_import.add_argument('--design', required=True, help='Path to SolidCraft .sc, .json script, or .step file')
+    sc_import.add_argument('--quality', choices=['standard', 'fine', 'finest'], default='fine')
+    sc_import.add_argument('--note', default='', help='Design revision change summary')
     sub.add_parser("doctor")
     r = sub.add_parser("review")
     r.add_argument("--job", help="Exact current job for physical review")
@@ -536,6 +580,70 @@ def main(argv=None):
                 result = shop.supplier(a.item, a.status, a.url, a.evidence, a.expect)
             else:
                 result = shop.fulfill(a.project, a.note, a.expect)
+        elif a.command == 'creality':
+            from . import creality_hi
+            if a.creality_command == 'doctor':
+                result = creality_hi.doctor()
+            elif a.creality_command == 'init-device':
+                expected = None if a.expect_sha in (None, 'missing') else a.expect_sha
+                result = creality_hi.init_device_card(
+                    expected_sha256=expected, host=a.host, cfs_units=a.cfs_units,
+                    bed_type=a.bed_type, nozzle_mm=a.nozzle,
+                )
+            elif a.creality_command == 'filaments':
+                presets = creality_hi.list_user_filaments()
+                result = {'count': len(presets), 'filaments': [{k: v for k, v in r.items() if k != 'resolved'} for r in presets]}
+            elif a.creality_command == 'roles':
+                result = {k: {'base_process': v['base_process'], 'default_filament': v['default_filament'],
+                              'material': v['material'], 'summary': v['summary']}
+                          for k, v in creality_hi.PROCESS_ROLES.items()}
+            elif a.creality_command == 'build-3mf':
+                cad_vols = None
+                if a.input:
+                    inputs = [Path(x).resolve() for x in a.input]
+                    out_path = Path(a.output).resolve() if a.output else (Path.cwd() / f'{inputs[0].stem}_CrealityHi.3mf')
+                    preview_path = Path(a.preview).resolve() if a.preview else out_path.with_suffix('.layout.png')
+                else:
+                    p = core.project_path(a.project)
+                    meta = core.read_json(p / 'project.json')
+                    rev = a.revision or meta.get('current_revision')
+                    if not rev:
+                        raise core.WorkflowError('Build or import a model revision first')
+                    exp_dir = p / 'Exports' / rev
+                    mesh_src = exp_dir / 'model.3mf' if (exp_dir / 'model.3mf').is_file() else exp_dir / 'model.stl'
+                    if not mesh_src.is_file():
+                        raise core.WorkflowError(f'Missing mesh in {exp_dir}')
+                    inputs = [mesh_src]
+                    cad_file = exp_dir / 'cad_volumes.json'
+                    if cad_file.is_file():
+                        cad_vols = core.read_json(cad_file, None)
+                    out_path = Path(a.output).resolve() if a.output else (p / 'Print' / 'CrealityHi' / f'{meta["id"]}_{rev}_{a.role}_CrealityHi.3mf')
+                    preview_path = Path(a.preview).resolve() if a.preview else out_path.with_suffix('.layout.png')
+                result = creality_hi.build_3mf(
+                    inputs, out_path, filament=a.filament, role=a.role, bed_type=a.bed_type,
+                    support=a.support, seam=a.seam, xy_hole=a.xy_hole, gap_mm=a.gap,
+                    margin_mm=a.margin, preview_path=preview_path, cad_volumes=cad_vols,
+                )
+            elif a.creality_command == 'audit-3mf':
+                cad_vols = json.loads(Path(a.cad_volumes).read_text(encoding='utf-8')) if a.cad_volumes else None
+                result = creality_hi.audit_3mf(Path(a.path), cad_volumes=cad_vols)
+            elif a.creality_command == 'status':
+                host = a.host or core.config().get('creality_hi_host')
+                if not host:
+                    raise core.WorkflowError('Specify --host or set creality_hi_host in Runtime/config.json')
+                result = creality_hi.probe_lan(host)
+            else:
+                result = creality_hi.open_in_creality_print(Path(a.path))
+        elif a.command == 'solidcraft':
+            from . import solidcraft_bridge
+            if a.solidcraft_command == 'check':
+                result = solidcraft_bridge.doctor()
+            elif a.solidcraft_command == 'eval':
+                result = solidcraft_bridge.eval_design(Path(a.design))
+            else:
+                result = solidcraft_bridge.import_revision(
+                    a.project, a.revision, Path(a.design), note=a.note, quality=a.quality,
+                )
         elif a.command == 'dispatch-plan':
             from . import dispatch_plan
             result = dispatch_plan.plan(model=a.model, feeding=a.feeding,
@@ -555,6 +663,8 @@ def main(argv=None):
         if a.command == 'image3d' and (result.get('integrity') == 'failed' or result.get('status') in {'unavailable', 'incomplete'}):
             return 2
         if a.command == 'publish' and a.publish_command == 'check' and result['status'] in {'awaiting_evidence', 'not_allowed'}:
+            return 2
+        if a.command == 'creality' and a.creality_command == 'audit-3mf' and result.get('ok') is False:
             return 2
         return 2 if a.command == "native-inspect" and result.get("ok") is False else 0
     except (core.WorkflowError, OSError, ValueError, httpx.HTTPError) as exc:

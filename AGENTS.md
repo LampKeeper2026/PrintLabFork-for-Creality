@@ -1,6 +1,17 @@
-# PrintLab · Agent workspace guide
+# PrintLab · Agent workspace guide (Creality Hi & SolidCraft Edition)
 
-PrintLab targets Mac / Windows, Codex and Bambu Lab printers. Follow the user's current request. Verify the project state and facts, then choose the simplest viable method.
+PrintLab (Creality Hi & SolidCraft Edition, forked from [AFangTeam/PrintLab](https://github.com/AFangTeam/PrintLab)) targets Mac / Windows with AI coding agents (Antigravity, Codex, Claude Code), **SolidCraft** parametric CAD, and **Creality Hi** (`260 × 260 × 300 mm`, `0.4 mm` nozzle, Epoxy Resin Plate, Creality Print 7.x/8.x) alongside upstream Bambu Lab support. Follow the user's current request. Verify the project state and facts, then choose the simplest viable method.
+
+## 3D Product Design Trigger (`3D設計で進めて`)
+
+When the user says **`「3D設計で進めて」`** (or asks to design, iterate, or remix a 3D-printed product for Creality Hi using PrintLab + SolidCraft):
+
+1. Activate and follow `.agents/skills/printlab-solidcraft-creality-hi/SKILL.md` (plus `docs/CREALITY_HI_SETUP.md` and `docs/SOLIDCRAFT_WORKFLOW.md`).
+2. Check available Creality Hi materials & machine context first (`printlab creality doctor`, `printlab creality filaments`, `printlab context PROJECT_ID`).
+3. Model parametrically in **SolidCraft** (live MCP or `solidcraft-cli`) using the Build-Check-Fix loop (`inspect.interference`, `inspect.holes`, `inspect.thickness`, `measure`, parameter rebuild check) with Creality Hi clearances and orientation rules.
+4. Freeze immutable revisions in PrintLab (`printlab solidcraft import PROJECT_ID --revision vNNN --design file.sc --note "..."`) so STL/STEP/3MF/GLB, `cad_volumes.json`, and 4-view PNGs (`cover/front/right/top`) are recorded cleanly without requiring Blender.
+5. Generate and strictly audit the native Creality Print 7.x/8.x `.3mf` (`printlab creality build-3mf PROJECT_ID --role ... --filament ...`), inspect `*.layout.png`, and verify `total_errors = 0` and CAD-to-3MF volume diff `≤ 0.5%`.
+6. Record every design revision, test-print measurement, and next step in `decisions.md`, `printlab review`, and `printlab handoff`. Never trigger physical printing automatically.
 
 English is the primary language for maintained project instructions. Communicate in the user's preferred language; preserve original user statements, device UI labels and historical evidence. See `docs/LANGUAGE.md` for remaining Chinese content and migration boundaries.
 

@@ -73,7 +73,7 @@ async def security_headers(request, call_next):
 @app.get("/api/health")
 def health():
     return {"ok": True, "version": __version__, "read_only": False,
-            "features": ["native-observation-v2", "material-slots-v2", "confirmation-card", "traceable-retry", "print-history-v1", "prepared-print-v1", "project-delete-v1", "native-emmc-sender-v1", "color-design-v1", "project-create-v1", "model-timeline-v1", "live-monitor-v1", "monitor-machine-v2"]}
+            "features": ["native-observation-v2", "material-slots-v2", "confirmation-card", "traceable-retry", "print-history-v1", "prepared-print-v1", "project-delete-v1", "native-emmc-sender-v1", "color-design-v1", "project-create-v1", "model-timeline-v1", "live-monitor-v1", "monitor-machine-v2", "creality-hi-v1", "solidcraft-cad-v1"]}
 
 
 @app.get("/api/native/health")
@@ -150,14 +150,22 @@ def about():
 
     package = core.read_json(Path(__file__).resolve().parents[1] / "studio/package.json", {})
     repository = "https://github.com/AFangTeam/PrintLab"
+    fork_repository = "https://github.com/LampKeeper2026/PrintLab"
     return {
-        "name": "PrintLab", "version": package.get("version", __version__),
+        "name": "PrintLab", "edition": "Creality Hi & SolidCraft Edition",
+        "version": package.get("version", __version__),
         "author": "AFangTeam / 阿方 (Eric)",
+        "fork_maintainer": "LampKeeper2026",
         "copyright": "Copyright (c) 2026 AFangTeam / 阿方 (Eric)",
-        "repository_url": repository, "issues_url": repository + "/issues",
+        "repository_url": repository, "fork_repository_url": fork_repository,
+        "issues_url": fork_repository + "/issues",
         "license_name": "PolyForm Noncommercial License 1.0.0",
         "license_url": "https://polyformproject.org/licenses/noncommercial/1.0.0",
         "license_doc_url": document_url("LICENSE.md"), "notice_doc_url": document_url("NOTICE.txt"),
+        "fork_integrations": [
+            {"name": "SolidCraft", "license": "Apache-2.0 / MIT", "url": "https://github.com/tangency-labs/solidcraft"},
+            {"name": "Creality Print", "license": "AGPL-3.0", "url": "https://github.com/CrealityOfficial/CrealityPrint"},
+        ],
         "third_party": [
             {"name": name, "license": license_name, "url": "https://github.com/" + repo}
             for name, license_name, repo in (
@@ -170,6 +178,44 @@ def about():
             )
         ],
     }
+
+
+@app.get("/api/creality/doctor")
+def creality_doctor():
+    from . import creality_hi
+    return creality_hi.doctor()
+
+
+@app.get("/api/creality/filaments")
+def creality_filaments():
+    from . import creality_hi
+    return creality_hi.inventory()
+
+
+@app.get("/api/creality/status")
+def creality_status():
+    from . import creality_hi
+    cfg = core.config()
+    host = cfg.get("creality_hi_host")
+    if not host:
+        return {
+            "state": "unconfigured",
+            "model": "Creality Hi",
+            "connected": False,
+            "message": "creality_hi_host 未設定（Creality Print 手動受け渡しモード）",
+        }
+    return creality_hi.probe_lan(
+        host,
+        fluidd_port=int(cfg.get("creality_hi_fluidd_port", 4408)),
+        moonraker_port=int(cfg.get("creality_hi_moonraker_port", 7125)),
+        ws_port=int(cfg.get("creality_hi_ws_port", 9999)),
+    )
+
+
+@app.get("/api/solidcraft/status")
+def solidcraft_status():
+    from . import solidcraft_bridge
+    return solidcraft_bridge.doctor()
 
 
 @app.get("/api/bambuddy/status")

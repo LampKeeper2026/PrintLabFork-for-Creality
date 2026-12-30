@@ -39,6 +39,10 @@ REQUIRED = EXAMPLES | {
     'docs/images/printlab-v1-home-en.png', 'docs/images/printlab-v1-models-tags-en.png',
     'docs/images/printlab-v1-colors-ams-en.png',
     'Harness/printlab/monitor_api.py', 'Harness/tests/profile_samples.py', 'docs/MONITOR.md',
+    'Harness/printlab/creality_hi.py', 'Harness/printlab/solidcraft_bridge.py',
+    'docs/CREALITY_HI_SETUP.md', 'docs/SOLIDCRAFT_WORKFLOW.md',
+    'Templates/Project/Review/creality-hi-final-review.md',
+    '.agents/skills/printlab-solidcraft-creality-hi/SKILL.md',
 }
 
 

@@ -17,7 +17,7 @@ Use the available modeling tools and user-selected model; do not install a fixed
 
 ## Shared output and review
 
-All tracks use a stable project ID, immutable design revision, actual `Exports/vNNN/model.glb` and `Preview/vNNN/cover.png`, and a J-numbered slice created by `printlab slice`. Preserve original sources and distinguish geometry-only, editable slicer and sliced 3MF files. Check preview content and orientation; file presence does not establish visual accuracy or physical fit.
+All tracks use a stable project ID, immutable design revision, actual `Exports/vNNN/model.glb` and `Preview/vNNN/cover.png`, and either a J-numbered Bambu slice (`printlab slice`) or an audited Creality Hi native `.3mf` (`printlab creality build-3mf` + `audit-3mf`, centered at `(130, 130)` with strict Creality Print enum compliance and CAD-to-3MF volume parity `≤ 0.5%`). For SolidCraft CAD projects, freeze revisions with `printlab solidcraft import` (generates STL/STEP/3MF/GLB, `cad_volumes.json`, and 4-view PNGs via `solidcraft-cli snapshot` without requiring Blender). Preserve original sources and distinguish geometry-only, editable slicer and sliced 3MF files. Check preview content and orientation; file presence does not establish visual accuracy or physical fit.
 
 Complete the final manufacturing review, including support-removal access, material identity/supply, print-time alternatives and uncertain physical properties. Register a prepared task when it will be printed later. Preparation never grants permission to send.
 

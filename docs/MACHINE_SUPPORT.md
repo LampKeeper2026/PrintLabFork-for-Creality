@@ -4,6 +4,7 @@
 
 | 配置 | 已取得的证据 | 仍需现场验证 |
 | --- | --- | --- |
+| **Creality Hi**（260×260×300 mm、0.4 mm、Epoxy Resin Plate、Creality Print 7.x / 8.0、CFS / 外部スプール） | SolidCraft CLI/MCP パラメトリック構築・4面プレビュー・Creality Print 7.x/8.x ネイティブ `.3mf` 自動生成（`(130,130)` 中央揃え・厳密 Enum・CAD 体積照合 ≤ 0.5%）・ユーザーフィラメント自動読込・オフライン Klipper G-code 監査・LAN Fluidd/WS9999 読み取り専用アダプタ自動テスト通過 | 実機 Creality Hi での各新規設計の試し刷り・初層・物理嵌合確認・LAN 実機テレメトリ接続確認 |
 | A1、A1 mini、P1S、X1 Carbon，0.4 mm，PLA，纹理 PEI | 本机正常 CLI 创建项目、CadQuery 构建、Blender 真实预览、官方 Studio 切片、独立刀路检查通过 | Bambuddy 队列接受、匹配设备作业、实际首层与成品 |
 | P2S，0.4 mm，PLA，纹理 PEI | 社区反馈，中文 Studio 02.09.02.65：可编辑工程导出、官方离线切片、启动与独立文件检查通过 | CadQuery/Blender/CLI 全矩阵、Bambuddy 队列接受、匹配设备作业、实际首层与成品 |
 | X2D，0.4 mm，单主料 AMS | 既有官方模板检查、Mac Studio 助手与发送保护回归通过 | 新候选版迁移后具体作业的现场验收 |

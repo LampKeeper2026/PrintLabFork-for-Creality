@@ -23,10 +23,21 @@ def official_templates():
 
 
 def template_issues(settings):
-    from . import machine_profiles
+    from . import machine_profiles, creality_hi
     model = machine_profiles.model_id(settings.get('printer_model'))
     if not model:
         return ['Machine profile must identify its target printer model']
+    if model == 'CREALITY HI':
+        issues = []
+        for key, allowed in creality_hi.ALLOWED_ENUMS.items():
+            if key in settings:
+                val = settings[key][0] if isinstance(settings[key], list) and settings[key] else settings[key]
+                if str(val) not in allowed:
+                    issues.append(f'CREALITY HI unsupported Creality Print enum {key}={val!r}')
+        for req in ('machine_start_gcode', 'machine_end_gcode'):
+            if not str(settings.get(req) or '').strip():
+                issues.append(f'CREALITY HI official {req} is missing')
+        return issues
     if model == 'X2D':
         expected = official_templates()
     else:
@@ -159,6 +170,9 @@ def temperature_events(events, nozzles):
 
 
 def audit(gcode, settings, active_filament_ids=None):
+    from . import creality_hi
+    if creality_hi.is_creality_hi_model(settings.get('printer_model')):
+        return creality_hi.audit_klipper_gcode(gcode, settings)
     issues = template_issues(settings)
     lines = gcode.splitlines()
     boundary = next((i for i, line in enumerate(lines, 1) if line.strip() == '; CHANGE_LAYER'), None)

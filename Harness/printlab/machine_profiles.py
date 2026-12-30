@@ -8,58 +8,110 @@ from pathlib import Path
 from . import core, platforms, workspace
 
 
+def is_creality_model(value):
+    return model_id(value) == 'CREALITY HI'
+
+
 def single_nozzle_model(value):
     """Models whose single-nozzle official slices are covered by the offline matrix."""
-    return model_id(value) in {'A1', 'A1 MINI', 'P1S', 'P2S', 'X1 CARBON'}
+    return model_id(value) in {'A1', 'A1 MINI', 'P1S', 'P2S', 'X1 CARBON', 'CREALITY HI'}
 
 
 def model_id(value):
     name = str(value or '').strip().upper().removeprefix('BAMBU LAB ').strip()
-    return {'X1C': 'X1 CARBON', 'A1MINI': 'A1 MINI'}.get(name, name)
+    if name.startswith('CREALITY '):
+        name = name.removeprefix('CREALITY ').strip()
+        if name in {'HI', 'HI COMBO'}:
+            return 'CREALITY HI'
+        return 'CREALITY ' + name
+    return {
+        'X1C': 'X1 CARBON',
+        'A1MINI': 'A1 MINI',
+        'HI': 'CREALITY HI',
+        'HI COMBO': 'CREALITY HI',
+        'CREALITY_HI': 'CREALITY HI',
+        'CREALITY HI COMBO': 'CREALITY HI',
+    }.get(name, name)
 
 
-def _resolver():
+def _profile_directories():
+    cfg = core.config()
+    dirs = []
+    base = platforms.profile_directory(cfg)
+    for sub in ('BBL/machine', 'Creality/machine'):
+        candidate = base / sub
+        if candidate.is_dir():
+            dirs.append((candidate, 'Installed official Creality Print profiles' if sub.startswith('Creality') else 'Installed official Bambu Studio profiles'))
+    explicit_creality = cfg.get('creality_profiles_path')
+    if explicit_creality:
+        cand = Path(explicit_creality) / 'Creality/machine'
+        if not cand.is_dir():
+            cand = Path(explicit_creality) / 'machine'
+        if cand.is_dir() and not any(d == cand for d, _ in dirs):
+            dirs.append((cand, 'Installed official Creality Print profiles'))
+    elif not cfg.get('slicer_profiles_path'):
+        from . import creality_hi
+        install = creality_hi.find_creality_print_install(cfg)
+        if install.get('creality_profiles_dir'):
+            cand = Path(install['creality_profiles_dir']) / 'machine'
+            if cand.is_dir() and not any(d == cand for d, _ in dirs):
+                dirs.append((cand, 'Installed official Creality Print profiles'))
+    if not dirs:
+        raise core.WorkflowError('Installed slicer machine profile directory is unavailable')
+    return dirs
+
+
+def _resolvers():
     spec = importlib.util.spec_from_file_location('printlab_profile_resolver',
         Path(__file__).parents[1] / 'resolve_bambu_profiles.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    directory = platforms.profile_directory(core.config()) / 'BBL/machine'
-    if not directory.is_dir():
-        raise core.WorkflowError('Installed Bambu Studio machine profile directory is unavailable')
-    return module.ProfileResolver(directory)
+    return [(module.ProfileResolver(directory), source_label) for directory, source_label in _profile_directories()]
 
 
 def list_profiles(model=None):
-    resolver = _resolver()
     rows = []
-    for path in sorted(set(resolver.files.values())):
-        row = core.read_json(path)
-        if row.get('instantiation') != 'true' or not row.get('printer_model'):
-            continue
-        if model and model_id(model) != model_id(row['printer_model']):
-            continue
-        rows.append({'name': row.get('name', path.stem), 'model': row['printer_model'],
-                     'nozzle_diameter': row.get('nozzle_diameter'), 'path': str(path)})
+    seen = set()
+    for resolver, _source_label in _resolvers():
+        for path in sorted(set(resolver.files.values())):
+            row = core.read_json(path)
+            if row.get('instantiation') != 'true' or not row.get('printer_model'):
+                continue
+            if model and model_id(model) != model_id(row['printer_model']):
+                continue
+            profile_name = row.get('name', path.stem)
+            if profile_name in seen:
+                continue
+            seen.add(profile_name)
+            rows.append({'name': profile_name, 'model': row['printer_model'],
+                         'nozzle_diameter': row.get('nozzle_diameter'), 'path': str(path)})
     return rows
 
 
 def read(name):
-    resolver = _resolver()
-    try:
-        settings = resolver.resolve(name)
-    except ValueError as exc:
-        raise core.WorkflowError(str(exc)) from exc
-    if settings.get('instantiation') != 'true' or not settings.get('printer_model'):
-        raise core.WorkflowError('Choose an instantiated official machine profile')
-    nozzles = settings.get('nozzle_diameter')
-    try:
-        diameters = [float(value) for value in nozzles]
-        if not diameters or any(not math.isfinite(n) or n <= 0 for n in diameters):
-            raise ValueError()
-    except (TypeError, ValueError):
-        raise core.WorkflowError('Official profile has invalid nozzle dimensions') from None
-    return {'name': name, 'settings': settings, 'source_files': list(resolver.sources.values()),
-            'observed_at': core.now(), 'source': 'Installed official Bambu Studio profiles'}
+    last_error = None
+    for resolver, source_label in _resolvers():
+        if name not in resolver.files:
+            continue
+        try:
+            settings = resolver.resolve(name)
+        except ValueError as exc:
+            last_error = exc
+            continue
+        if isinstance(settings.get('printable_area'), str):
+            settings['printable_area'] = [p.strip() for p in settings['printable_area'].split(',') if p.strip()]
+        if settings.get('instantiation') != 'true' or not settings.get('printer_model'):
+            raise core.WorkflowError('Choose an instantiated official machine profile')
+        nozzles = settings.get('nozzle_diameter')
+        try:
+            diameters = [float(value) for value in nozzles]
+            if not diameters or any(not math.isfinite(n) or n <= 0 for n in diameters):
+                raise ValueError()
+        except (TypeError, ValueError):
+            raise core.WorkflowError('Official profile has invalid nozzle dimensions') from None
+        return {'name': name, 'settings': settings, 'source_files': list(resolver.sources.values()),
+                'observed_at': core.now(), 'source': source_label}
+    raise core.WorkflowError(str(last_error) if last_error else f'Missing profile reference: {name}')
 
 
 def for_settings(settings):

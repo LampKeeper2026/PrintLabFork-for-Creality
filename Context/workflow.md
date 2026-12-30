@@ -24,7 +24,9 @@ For track B's standard route, generate comparable single-image concepts. The use
 
 ## Actual modeling
 
-Text-to-CAD/build123d can support parametric structures and interfaces; continue existing CadQuery sources, and use Blender where appropriate for organic surfaces. Export views from real geometry and compare them with the selected target. Label assumed dimensions and check critical fits first. Selecting an image confirms the intended appearance only.
+**SolidCraft** (open-source Rust parametric B-rep CAD with live MCP and `solidcraft-cli`) is the primary parametric modeling engine in this Creality Hi edition: use `printlab solidcraft import PROJECT_ID --revision vNNN --design model.sc` or `printlab build PROJECT_ID --revision vNNN --engine solidcraft` to export STL/STEP/3MF/GLB, `cad_volumes.json`, and Blender-free 4-view PNG previews. Text-to-CAD/build123d can also support parametric structures and interfaces; continue existing CadQuery sources, and use Blender where appropriate for organic surfaces. Export views from real geometry and compare them with the selected target. Label assumed dimensions and check critical fits first. Selecting an image confirms the intended appearance only.
+
+For **Creality Hi**, package verified revisions into warning-free Creality Print 7.x/8.x `.3mf` projects with `printlab creality build-3mf` (centered at `(130, 130)`, grounded at `Z=0`, strict `seam_slope_type` enum allowlist, CAD-vs-3MF volume audit `≤ 0.5%`) and complete `Templates/Project/Review/creality-hi-final-review.md` before manual slice/print handoff in Creality Print. See `docs/CREALITY_HI_SETUP.md` and `docs/SOLIDCRAFT_WORKFLOW.md`.
 
 Retain the master script, parameters, inputs, sources, millimeter units and export records. Test pieces and finished parts use the same interface geometry. Rebuild affected outputs after changing shared parameters. See `cad-master-design.md`.
 
