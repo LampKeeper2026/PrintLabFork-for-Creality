@@ -4,7 +4,13 @@ English · [简体中文](README.zh-CN.md) · [Creality Setup](docs/CREALITY_HI_
 
 Turn an idea into something you can hold — customized for **ALL Creality printers (60+ models: Creality Hi, K1 / K1C / K1 Max / K1 SE, K2 / K2 Plus / K2 Pro / K2 SE, Ender-3 V3 / SE / KE / Plus / V4, Ender-5, CR-10 / CR-M4, Sermoon, SPARKX, and more)** and **SolidCraft** parametric CAD, forked from [AFangTeam/PrintLab](https://github.com/AFangTeam/PrintLab).
 
-## What's new in v1.2.2
+## What's new in v1.2.3
+
+- **60-Model Creality Printer Gallery + Live CFS Toggle (`#/printer?view=gallery`):** Browse and orbit all **60 locally discovered Creality printers** across **10 distinct 3D silhouettes** (`Creality Hi`, `K2 / K2 Plus / K2 Pro`, `K1 / K1C / K1 Max`, `K1 SE` open-frame, `Sermoon D3 / M300 / V1`, `Ender-5` open cube, `CR-30` 45° belt printer, `Ender-3 V3` CoreXZ, `CR-10 / CR-M4` A-frame, `Ender-3` classic) with live **`CFS 装着 (Combo)`** 4-spool dry box toggle, series filters, search, `標準`/`CAD` mouse toggle, and `透過表示`.
+- **3-Level Project Tree View + Interactive 3D SolidCraft Assembly Locator (`#/projects`):** Switch cleanly between **`樹形図` (default)**, **`カード`**, and **`リスト`**. Groups assemblies hierarchically (`① CrealityHiエンクロージャー＋デスク` → `a. エンクロージャー` / `b. デスク（イレクタースタンド）` / `c. 治具・カットガイド` → `a-1, a-2, …`), with expandable Level 4 `.3mf` plate handoff cards linked bidirectionally with a **3D Assembly Locator** (click/hover 3D zones to highlight & jump to parts, docked collapsible jig tray, filename-only `.sc` badges).
+- **Antigravity CLI (`agy`) Integration:** Detects local `agy` CLI version (`GET /api/antigravity/status`), adds CSRF-protected interactive terminal launcher (`POST /api/antigravity/open`, never passes `--dangerously-skip-permissions`), adds **`Antigravity CLI (agy)`** card under **Settings → Connection**, and adds **`Antigravity CLI を起動`** to the Windows tray right-click menu.
+
+### Highlights from v1.2.2
 
 - **Faithful Creality Printer 3D Rigs:** Rebuilt **Creality Hi** 3D model from official exterior proportions (titanium-gray anodized die-cast uprights & chunky base plinth, black top crossbar, top-center vertical filament spool holder colored to match the active job, right-side extending 3.2" touch LCD, `CREALITY [Hi]` base badge, left X-gantry purge wiper arm, sculpted metallic toolhead with green ▲ logo / circular turbine fan / louvers, umbilical cable & PTFE tube), plus differentiated **K2 / K2 Plus**, **K1 / K1C / K1 Max**, and **Ender-3 V3 / SE / KE / CR-10** rigs.
 - **Static Top-Parked Extruder:** X-axis beam and toolhead remain parked cleanly near the top crossbar during printing for an unobstructed view of the build plate (no floating nozzle spark ball).
@@ -19,7 +25,7 @@ Turn an idea into something you can hold — customized for **ALL Creality print
 - **All Creality Printers Supported:** Dynamically discovers **all installed Creality printer models** (60+ models in Creality Print 8.0, plus built-in factual hardware fallback specs — **zero manufacturer JSON profiles are bundled**). Select your printer model in **Settings → Connection** (`bed_y` bed-slingers & `corexy` enclosed printers).
 - **Complete Japanese UI Localization (`ja-JP`):** Full 1,220+ key Japanese UI with instant 3-way switcher (**日本語 / English / 简体中文**) in the top bar and Settings.
 - **Windows System-Tray Resident App (`Harness/tray_app.py`):** Silent console-less background server (`pythonw.exe`) with status-colored tray icon, Windows Startup auto-launch toggle, and a **large, high-DPI dark rounded right-click menu** (`Yu Gothic UI` scaled cleanly for 100%–250% displays).
-- **Windows Installer & SHA-256 Verified Auto-Updater:** Download `PrintLab-Creality-Edition-Setup-v1.2.2.exe` from [GitHub Releases](https://github.com/LampKeeper2026/PrintLab/releases/latest). When a newer version is published on GitHub, the tray app and **Settings → About** notify you and verify `SHA256SUMS.txt` before launching the upgrade installer (preserving your `Project/`, `Runtime/config.json`, `Library/`, and `Context/` data).
+- **Windows Installer & SHA-256 Verified Auto-Updater:** Download `PrintLab-Creality-Edition-Setup-v1.2.3.exe` from [GitHub Releases](https://github.com/LampKeeper2026/PrintLab/releases/latest). When a newer version is published on GitHub, the tray app and **Settings → About** notify you and verify `SHA256SUMS.txt` before launching the upgrade installer (preserving your `Project/`, `Runtime/config.json`, `Library/`, and `Context/` data).
 - **Creality Hi & CoreXY 3D Live Monitor Upgrade:** Dedicated die-cast silver **Creality Hi** rig (with live 3.2" folding LCD readout, Epoxy Resin Plate, left purge wiper, and curved PTFE tube) plus enclosed **Creality CoreXY** rig (`K1` / `K2` / `Sermoon` / `Ender-5`), live Moonraker `.3mf` & `exclude_object` **layer-by-layer progress clipping**, decoupled centered build table, **middle-mouse wheel-click drag pan**, and selectable **Standard / CAD** mouse control mode.
 - **1-Click Audited `.3mf` Handoff to Creality Print:** Opens audited `.3mf` plates directly in Creality Print for visual inspection and manual slicing (never auto-prints).
 
@@ -33,7 +39,7 @@ Turn an idea into something you can hold — customized for **ALL Creality print
 ### Quick Start (Windows Installer or Source)
 
 **Option A — Windows Installer (Recommended, no Node.js required):**
-1. Download `PrintLab-Creality-Edition-Setup-v1.2.2.exe` from [Latest Release](https://github.com/LampKeeper2026/PrintLab/releases/latest) (Python 3.11+ required on first run).
+1. Download `PrintLab-Creality-Edition-Setup-v1.2.3.exe` from [Latest Release](https://github.com/LampKeeper2026/PrintLab/releases/latest) (Python 3.11+ required on first run).
 2. Run the installer (per-user install under `%LOCALAPPDATA%\Programs\PrintLab Studio`, no admin rights needed).
 3. Launch **PrintLab Studio** from the Start Menu or system tray icon.
 

@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 const ColorStudio = lazy(() => import('./ColorStudio'));
 const ModelViewer = lazy(() => import('./ModelViewer'));
+const PrinterGallery = lazy(() => import('./PrinterGallery'));
 import './styles.css';
 import Shop from './Shop';
 import PrinterHome, { labelFor } from './PrinterHome';
@@ -1093,6 +1094,7 @@ function App() {
   };
   const home = active === 'printer',
     historyView = params.get('view') === 'history',
+    galleryView = params.get('view') === 'gallery',
     shop = params.get('tab') === 'shop';
   const monitor = useMonitor(),
     r = monitor.row || {};
@@ -1220,6 +1222,10 @@ function App() {
     if (home)
       return historyView ? (
         <History onNavigate={go} />
+      ) : galleryView ? (
+        <Suspense fallback={<Loading />}>
+          <PrinterGallery theme={theme} />
+        </Suspense>
       ) : (
         <PrinterHome onDiagnose={() => setSettings('links')} theme={theme} m={monitor} count={groups.size} />
       );
@@ -1331,11 +1337,14 @@ function App() {
           </div>
           {home && (
             <div className="choices switch">
-              <a aria-current={!historyView ? 'page' : undefined} href="#/printer">
+              <a aria-current={!historyView && !galleryView ? 'page' : undefined} href="#/printer">
                 {tr("实时监看")}
               </a>
               <a aria-current={historyView ? 'page' : undefined} href="#/printer?view=history">
                 {tr("打印记录")}
+              </a>
+              <a aria-current={galleryView ? 'page' : undefined} href="#/printer?view=gallery">
+                {tr("機種ギャラリー")}
               </a>
             </div>
           )}
@@ -1383,7 +1392,7 @@ function App() {
             </div>
           )}
           {issue && <p role="alert">{tr("待打印记录不可用 ·")} {issue}</p>}
-          <div className={home && !historyView ? '' : 'desk'}>
+          <div className={home && !historyView && !galleryView ? '' : (home && galleryView ? 'gallery-desk' : 'desk')}>
             {active === 'materials' && (
               <div className="choices stock-tabs">
                 <a aria-current={!shop ? 'page' : undefined} href="#/materials">

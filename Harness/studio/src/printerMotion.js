@@ -1,9 +1,29 @@
 // Millimetres, with the plate in the XZ plane and its front edge at +Z.
 // The viewport fallback is a drawing scale only. Never send it to a printer.
+export function classifyCrealityVariant(modelName = '') {
+  const s = String(modelName || '').trim();
+  if (/creality\s*hi/i.test(s)) return 'creality_hi';
+  if (/cr[- ]?30/i.test(s)) return 'cr30_belt';
+  if (/(k2|k3|gs[- ]?0[1-4])/i.test(s)) return 'k2_combo';
+  if (/k1\s*se/i.test(s)) return 'k1_open';
+  if (/(k1|k1c)/i.test(s)) return 'k1_enclosed';
+  if (/(sermoon|\bz2\b|mbox)/i.test(s)) return 'sermoon_pro';
+  if (/ender[- ]?5/i.test(s)) return 'ender5_cube';
+  if (/(ender[- ]?3\s*v3(\s*plus|\s*mega)?$|ender[- ]?3\s*v4|sparkx)/i.test(s)) return 'ender3_v3_corexz';
+  if (/(cr[- ]?m4|cr[- ]?10|cr[- ]?6|cr[- ]?20)/i.test(s)) return 'cr_m4_large';
+  if (/creality/i.test(s)) return 'ender3_classic';
+  return 'generic';
+}
+
 export function drawing(machine={}, model=''){
   const bed=machine.bed;
-  const width=bed?.width||240, depth=bed?.depth||240;
-  const height=machine.height_mm||Math.max(width,depth);
+  const rawW=bed?.width||240, rawD=bed?.depth||240;
+  const rawModel = String(model || machine.model || '');
+  const variant = classifyCrealityVariant(rawModel);
+  // CR-30 has an infinite conveyor belt (9999 mm in slicer profiles); clamp for 3D display.
+  const width=Math.min(rawW, 550);
+  const depth=(variant==='cr30_belt'||rawD>1000)?340:Math.min(rawD, 550);
+  const height=Math.min(machine.height_mm||Math.max(width,depth), 550);
   const [ox,oy]=bed?.origin||[0,0], cx=ox+width/2, cy=oy+depth/2;
   const span=Math.max(width,depth,height);
   const unit=Math.min(2.4,Math.max(.2,Math.min(width,depth,height)/240));
@@ -12,20 +32,26 @@ export function drawing(machine={}, model=''){
   const mounts=tools.map((tool,i)=>({
     ...tool, offset:tool.offset_mm || [(i-(tools.length-1)/2)*spacing,0],
   }));
-  const rawModel = String(model || machine.model || '');
-  const isCreality = /creality/i.test(rawModel);
-  const isCrealityHi = /creality\s*hi/i.test(rawModel);
-  const isCrealityCoreXY = isCreality && /(k1|k2|k3|sermoon|ender[- ]?5|gs-|z2|mbox)/i.test(rawModel);
-  const isCrealityK2 = isCreality && /(k2|k3)/i.test(rawModel);
-  const isCrealityBedSlinger = isCreality && !isCrealityHi && !isCrealityCoreXY;
-  return {width,depth,height,span,unit,cx,cy,tools:mounts,bedMoves:machine.kinematics==='bed_y',
+  const isCreality = variant !== 'generic';
+  const isCrealityHi = variant === 'creality_hi';
+  const isCrealityK2 = variant === 'k2_combo';
+  const isCrealityCoreXY = ['k2_combo','k1_enclosed','k1_open','sermoon_pro'].includes(variant);
+  const isCrealityBedSlinger = ['ender3_v3_corexz','cr_m4_large','ender3_classic'].includes(variant);
+  const defaultCfs = /combo|_cfs/i.test(rawModel) || variant === 'k2_combo';
+  const hasCfs = machine.cfs === true ? true : (machine.cfs === false ? false : defaultCfs);
+  const outline=(variant==='cr30_belt'||rawD>1000)?[[ox,oy],[ox+width,oy],[ox+width,oy+depth],[ox,oy+depth]]
+    :(bed?.outline||[[ox,oy],[ox+width,oy],[ox+width,oy+depth],[ox,oy+depth]]);
+  return {width,depth,height,rawWidth:rawW,rawDepth:rawD,span,unit,cx,cy,tools:mounts,
+    bedMoves:machine.kinematics==='bed_y',
+    variant,
     isCreality,
     isCrealityHi,
     isCrealityCoreXY,
     isCrealityK2,
     isCrealityBedSlinger,
+    hasCfs,
     modelName: rawModel,
-    outline:bed?.outline||[[ox,oy],[ox+width,oy],[ox+width,oy+depth],[ox,oy+depth]],
+    outline,
     local:(x,y,z)=>[x-cx,z,cy-y]};
 }
 

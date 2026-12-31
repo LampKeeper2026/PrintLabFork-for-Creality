@@ -1,0 +1,516 @@
+/* Interactive 3D SolidCraft Assembly Locator (dark/light aware via PrintLab variables) */
+
+.aloc-root {
+  --aloc-bg: var(--panel);
+  --aloc-border: var(--rim, var(--line));
+  --aloc-ink: var(--ink, var(--text));
+  --aloc-muted: var(--muted);
+  --aloc-enc: #36ba80;
+  --aloc-stand: #e68a2e;
+  --aloc-jig: #3d9ad1;
+  --aloc-sel: #ff7a00;
+  --aloc-hov: #20d160;
+  --aloc-glass: rgba(16, 23, 28, 0.78);
+  --aloc-glass-border: rgba(255, 255, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  border: 1px solid var(--aloc-border);
+  background: var(--aloc-bg);
+  overflow: hidden;
+  color: var(--aloc-ink);
+  min-width: 0;
+}
+
+.aloc-root.aloc-theme-light,
+:root[data-theme='light'] .aloc-root {
+  --aloc-enc: #1f7a52;
+  --aloc-stand: #b85e0a;
+  --aloc-jig: #1e6fa0;
+  --aloc-sel: #d96400;
+  --aloc-hov: #159448;
+  --aloc-glass: rgba(248, 250, 249, 0.86);
+  --aloc-glass-border: rgba(30, 48, 38, 0.14);
+}
+
+/* Header */
+.aloc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--aloc-border);
+  flex-wrap: wrap;
+}
+
+.aloc-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.aloc-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  color: var(--aloc-muted);
+}
+
+.aloc-header h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--aloc-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aloc-quick-views {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.aloc-view-btn,
+.aloc-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--aloc-muted);
+  background: var(--faint);
+  border: 1px solid var(--aloc-border);
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.aloc-icon-btn {
+  width: 26px;
+  padding: 0;
+}
+
+.aloc-view-btn:hover,
+.aloc-icon-btn:hover {
+  color: var(--aloc-ink);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* 3D Viewport */
+.aloc-viewport {
+  position: relative;
+  width: 100%;
+  height: clamp(360px, 50vh, 520px);
+  background: #0f1519;
+  overflow: hidden;
+  user-select: none;
+}
+
+.aloc-theme-light .aloc-viewport,
+:root[data-theme='light'] .aloc-viewport {
+  background: #eef2f0;
+}
+
+.aloc-canvas-host {
+  position: absolute;
+  inset: 0;
+}
+
+.aloc-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.aloc-canvas:active {
+  cursor: grabbing;
+}
+
+/* SolidCraft CAD filename badge */
+.aloc-cad-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--aloc-glass);
+  border: 1px solid var(--aloc-glass-border);
+  backdrop-filter: blur(8px);
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--aloc-ink);
+  max-width: calc(100% - 20px);
+  pointer-events: auto;
+  z-index: 4;
+}
+
+.aloc-cad-badge span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Category legend */
+.aloc-legend {
+  position: absolute;
+  top: 42px;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--aloc-glass);
+  border: 1px solid var(--aloc-glass-border);
+  backdrop-filter: blur(6px);
+  font-size: 10px;
+  color: var(--aloc-muted);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.aloc-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.aloc-legend-item i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+}
+
+.aloc-legend-item i.is-enc { background: var(--aloc-enc); }
+.aloc-legend-item i.is-stand { background: var(--aloc-stand); }
+.aloc-legend-item i.is-jig { background: var(--aloc-jig); }
+
+/* Floating 3D Callout Label */
+.aloc-callout {
+  position: absolute;
+  transform: translate(-50%, -125%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--aloc-glass);
+  border: 1.5px solid var(--aloc-hov);
+  backdrop-filter: blur(10px);
+  font-size: 11px;
+  color: var(--aloc-ink);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 5;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+.aloc-callout.is-selected {
+  border-color: var(--aloc-sel);
+  box-shadow: 0 0 0 1px rgba(255, 122, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.32);
+}
+
+.aloc-callout-code {
+  font-weight: 700;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--aloc-hov);
+  color: #0b1610;
+}
+
+.aloc-callout.is-selected .aloc-callout-code {
+  background: var(--aloc-sel);
+  color: #1c0f00;
+}
+
+.aloc-callout-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  opacity: 0.78;
+}
+
+.aloc-callout-name {
+  font-weight: 600;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Collapsible Jig Reference Drawer (docked below viewport for zero overlap) */
+.aloc-jig-tray {
+  border-top: 1px solid var(--aloc-border);
+  background: color-mix(in srgb, var(--panel) 85%, var(--faint));
+}
+
+.aloc-jig-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--aloc-jig);
+  text-align: left;
+  transition: background 0.15s;
+}
+
+.aloc-jig-toggle-hint {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--aloc-muted);
+  margin-left: auto;
+}
+
+.aloc-jig-toggle > svg:last-child {
+  flex-shrink: 0;
+}
+
+.aloc-jig-toggle:hover {
+  background: color-mix(in srgb, var(--aloc-jig) 10%, transparent);
+}
+
+.aloc-jig-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 6px;
+  padding: 0 12px 10px;
+}
+
+.aloc-jig-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--aloc-border);
+  background: var(--panel);
+  text-align: left;
+  color: var(--aloc-ink);
+  transition: background 0.14s, border-color 0.14s;
+}
+
+.aloc-jig-card:hover:not(:disabled),
+.aloc-jig-card.is-hovered {
+  background: color-mix(in srgb, var(--aloc-hov) 16%, transparent);
+  border-color: color-mix(in srgb, var(--aloc-hov) 65%, transparent);
+}
+
+.aloc-jig-card.is-selected {
+  background: color-mix(in srgb, var(--aloc-sel) 20%, transparent);
+  border-color: var(--aloc-sel);
+}
+
+.aloc-jig-code {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--aloc-jig) 22%, transparent);
+  color: var(--aloc-jig);
+  font-variant-numeric: tabular-nums;
+}
+
+.aloc-jig-card.is-selected .aloc-jig-code {
+  background: var(--aloc-sel);
+  color: #1c0f00;
+}
+
+.aloc-jig-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.aloc-jig-meta strong {
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.aloc-jig-meta small {
+  font-size: 10px;
+  color: var(--aloc-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Controls hint */
+.aloc-controls-hint {
+  position: absolute;
+  bottom: 8px;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--aloc-glass);
+  border: 1px solid var(--aloc-glass-border);
+  font-size: 10px;
+  color: var(--aloc-muted);
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* Bottom HUD readout bar */
+.aloc-hud {
+  padding: 12px 14px;
+  border-top: 1px solid var(--aloc-border);
+  background: var(--faint);
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+}
+
+.aloc-hud-active {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  width: 100%;
+}
+
+.aloc-hud-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.aloc-hud-code {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--aloc-enc);
+  color: #091810;
+  font-variant-numeric: tabular-nums;
+}
+
+.aloc-hud-code.group-stand {
+  background: var(--aloc-stand);
+  color: #1f1000;
+}
+
+.aloc-hud-code.group-jig {
+  background: var(--aloc-jig);
+  color: #06141d;
+}
+
+.aloc-hud-pid {
+  font-size: 11px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--aloc-ink);
+}
+
+.aloc-hud-state {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.aloc-hud-state.is-sel {
+  background: color-mix(in srgb, var(--aloc-sel) 22%, transparent);
+  color: var(--aloc-sel);
+}
+
+.aloc-hud-state.is-hov {
+  background: color-mix(in srgb, var(--aloc-hov) 22%, transparent);
+  color: var(--aloc-hov);
+}
+
+.aloc-hud-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--aloc-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aloc-hud-location {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--aloc-muted);
+  line-height: 1.4;
+}
+
+.aloc-hud-location span {
+  font-weight: 600;
+  color: var(--aloc-ink);
+}
+
+.aloc-hud-idle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--aloc-muted);
+}
+
+.aloc-hud-idle strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--aloc-ink);
+}
+
+.aloc-hud-idle p {
+  margin: 2px 0 0;
+  font-size: 11px;
+}
+
+/* Fallback SVG when WebGL is unavailable */
+.aloc-fallback {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 16px;
+  color: var(--aloc-ink);
+}
+
+.aloc-fallback-svg {
+  width: 100%;
+  max-width: 340px;
+  height: auto;
+  cursor: pointer;
+}
+
+@media (max-width: 680px) {
+  .aloc-viewport {
+    height: 320px;
+  }
+  .aloc-jig-toggle-hint {
+    display: none;
+  }
+  .aloc-jig-toggle > svg:last-child {
+    margin-left: auto;
+  }
+  .aloc-controls-hint {
+    display: none;
+  }
+}

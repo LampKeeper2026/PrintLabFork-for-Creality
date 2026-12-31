@@ -1,11 +1,12 @@
 import {t as tr, getLanguage, translateTagLabel, formatMonth, formatDate} from './i18n.js';
 import React, { useState } from 'react';
-import { Star, Search, List, Grid2X2, Plus, ChevronRight } from 'lucide-react';
+import { Star, Search, List, Grid2X2, FolderTree, Plus, ChevronRight } from 'lucide-react';
 import { requestJson } from './request-json';
 import { estimateDuration, estimateWeight, materialEnglishLabel } from './presentation';
 import { MaterialInventory } from './Materials';
 import CopyAgent from './CopyAgent';
 import Favorites from './Favorites';
+import ProjectTree from './ProjectTree';
 
 export async function post(path, body) {
   const session = await requestJson('/api/prepared/session');
@@ -362,9 +363,12 @@ export function TagEditor({ kind, entity, tags = [] }) {
 
 export function Projects({ tab, overview, params, groups, records, open, idea, refresh, go, Cover, Modal }) {
   const [q, query] = useState(''),
-    [list, setList] = useState(false),
+    [view, setView] = useState(tab === 'projects' ? 'tree' : 'grid'),
     [filter, select] = useState(0),
     [detail, show] = useState(null);
+  const effectiveView = tab !== 'projects' && view === 'tree' ? 'grid' : view;
+  const list = effectiveView === 'list';
+  const showTree = tab === 'projects' && effectiveView === 'tree';
   const { models, has } = React.useContext(Context);
   const [selected, setSelected] = useState([]),
     [expanded, expand] = useState(false);
@@ -562,12 +566,24 @@ export function Projects({ tab, overview, params, groups, records, open, idea, r
         )}
         <SearchBox label={project ? tr("搜索项目或编号") : tr("搜索名称、项目或版本")} value={q} set={query} />
         <div className="choices">
+          {project && (
+            <button
+              aria-label={tr("樹形図")}
+              title={tr("樹形図")}
+              aria-pressed={effectiveView === 'tree'}
+              onClick={() => setView('tree')}
+            >
+              <FolderTree size={16} />
+              <span>樹形図</span>
+            </button>
+          )}
           {[Grid2X2, List].map((Icon, i) => (
             <button
               key={i}
               aria-label={i ? tr("列表") : tr("卡片")}
-              aria-pressed={list === !!i}
-              onClick={() => setList(!!i)}
+              title={i ? tr("列表") : tr("卡片")}
+              aria-pressed={effectiveView === (i ? 'list' : 'grid')}
+              onClick={() => setView(i ? 'list' : 'grid')}
             >
               <Icon size={16} />
             </button>
@@ -625,6 +641,17 @@ export function Projects({ tab, overview, params, groups, records, open, idea, r
             <div className={grid}>{rows.map(model)}</div>
           </section>
         ))
+      ) : showTree ? (
+        <ProjectTree
+          projects={visible}
+          groups={groups}
+          models={models}
+          open={open}
+          Cover={Cover}
+          StarButton={StarButton}
+          selectedTags={selected}
+          onToggleTag={toggle}
+        />
       ) : (
         <div className={grid}>
           {visible.map(card)}

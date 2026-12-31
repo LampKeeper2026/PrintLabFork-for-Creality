@@ -12,7 +12,7 @@ const credits = [
 ].map(([name, license]) => ({name, license}));
 
 export function useSettingsInfo(open) {
-  const [info, setInfo] = useState({version:'1.2.2', edition:'Creality & SolidCraft Edition'});
+  const [info, setInfo] = useState({version:'1.2.3', edition:'Creality & SolidCraft Edition'});
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
@@ -102,6 +102,7 @@ export function About({info, logo, onDocument}) {
 export function Connection({nativeUrl}) {
   const [status, setStatus] = useState(null);
   const [creality, setCreality] = useState(null);
+  const [antigravity, setAntigravity] = useState(null);
   const [attempt, retry] = useState(0);
   const [hostInput, setHostInput] = useState('');
   const [hostTouched, setHostTouched] = useState(false);
@@ -109,6 +110,7 @@ export function Connection({nativeUrl}) {
   const [saving, setSaving] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [scLaunching, setScLaunching] = useState(false);
+  const [agyLaunching, setAgyLaunching] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
 
@@ -116,6 +118,7 @@ export function Connection({nativeUrl}) {
     const controller = new AbortController();
     setStatus(null);
     setCreality(null);
+    setAntigravity(null);
     fetch('/api/bambuddy/status', {signal:controller.signal})
       .then(r => r.ok ? r.json() : {})
       .then(setStatus)
@@ -132,6 +135,10 @@ export function Connection({nativeUrl}) {
         }
       })
       .catch(() => { if (!controller.signal.aborted) setCreality(null); });
+    fetch('/api/antigravity/status', {signal:controller.signal})
+      .then(r => r.ok ? r.json() : {available: false})
+      .then(data => { if (!controller.signal.aborted) setAntigravity(data || {available: false}); })
+      .catch(() => { if (!controller.signal.aborted) setAntigravity({available: false}); });
     return () => controller.abort();
   }, [attempt]);
 
@@ -160,6 +167,20 @@ export function Connection({nativeUrl}) {
       setError(e.message || tr("请求失败 ({0})", 'solidcraft'));
     } finally {
       setScLaunching(false);
+    }
+  }
+
+  async function launchAntigravity() {
+    setAgyLaunching(true);
+    setError('');
+    setFeedback('');
+    try {
+      await post('/api/antigravity/open', {});
+      setFeedback(tr("已启动 Antigravity CLI"));
+    } catch (e) {
+      setError(e.message || tr("请求失败 ({0})", 'antigravity'));
+    } finally {
+      setAgyLaunching(false);
     }
   }
 
@@ -296,6 +317,38 @@ export function Connection({nativeUrl}) {
             ) : (
               <a href="https://github.com/tangency-labs/solidcraft" target="_blank" rel="noreferrer">
                 {tr("下载 SolidCraft ↗")}
+              </a>
+            )}
+            <button type="button" onClick={() => retry(n => n + 1)}>
+              <RefreshCw size={13}/> {tr("重新检查")}
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+
+    <section className="info-card connection" aria-live="polite">
+      <strong>
+        Antigravity CLI (agy){' '}
+        {antigravity && (antigravity.available
+          ? <span className="connected">{tr("已就绪")}</span>
+          : <small style={{color:'var(--muted)',background:'var(--line)'}}>{tr("未检测")}</small>)}
+      </strong>
+      {!antigravity ? <p>{tr("正在检查本地工具…")}</p> : (
+        <>
+          <p>
+            {antigravity.available
+              ? `${antigravity.version || 'agy'} · ${tr("Antigravity CLI 交互式会话（支持 --add-dir 工作空间）")}`
+              : tr("未检测到 agy CLI，请先安装 Antigravity CLI")}
+          </p>
+          <div className="info-actions">
+            {antigravity.available ? (
+              <button type="button" disabled={agyLaunching} onClick={launchAntigravity}>
+                <ExternalLink size={14}/> {agyLaunching ? tr("正在启动 Antigravity CLI…") : tr("启动 Antigravity CLI")}
+              </button>
+            ) : (
+              <a href={antigravity.docs_url || 'https://antigravity.google'} target="_blank" rel="noreferrer">
+                {tr("安装 Antigravity CLI ↗")}
               </a>
             )}
             <button type="button" onClick={() => retry(n => n + 1)}>

@@ -1237,5 +1237,11 @@
   "SolidCraft 实时连接：运行中（ポート {0}）": "SolidCraft MCP live: running (port {0})",
   "SolidCraft 实时连接：未启动（ポート {0}）": "SolidCraft MCP live: idle (port {0})",
   "下载 SolidCraft ↗": "Get SolidCraft ↗",
-  "外部印刷": "External print"
+  "外部印刷": "External print",
+  "启动 Antigravity CLI": "Launch Antigravity CLI",
+  "正在启动 Antigravity CLI…": "Launching Antigravity CLI…",
+  "已启动 Antigravity CLI": "Launched Antigravity CLI",
+  "Antigravity CLI 交互式会话（支持 --add-dir 工作空间）": "Interactive workspace session (--add-dir)",
+  "未检测到 agy CLI，请先安装 Antigravity CLI": "agy CLI not found. Install Antigravity CLI to enable launch.",
+  "安装 Antigravity CLI ↗": "Get Antigravity CLI ↗"
 }

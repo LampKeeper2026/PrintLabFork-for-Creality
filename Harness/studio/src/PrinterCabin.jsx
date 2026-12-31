@@ -387,11 +387,26 @@ function createStage(host,light,machine,modelName,onFailure){
       const extent=Math.max(size.x,size.y,size.z,span*.12);
       distance=extent*3.23;
     }else if(layout.isCrealityHi){
-      controls.target.set(16*unit,height*.46,6*unit);
-      distance=Math.max(span*3.85,(height+145*unit)*2.95,depth*4.2);
+      const cfsOffset=layout.hasCfs?-58*unit:16*unit;
+      controls.target.set(cfsOffset,height*.46,6*unit);
+      distance=Math.max(span*(layout.hasCfs?4.45:3.85),(height+155*unit)*2.95,depth*4.2);
     }else if(layout.isCrealityBedSlinger){
-      controls.target.set(12*unit,height*.44,4*unit);
-      distance=Math.max(span*3.65,(height+130*unit)*2.80,depth*4.0);
+      controls.target.set(12*unit,height*.45,4*unit);
+      distance=Math.max(span*3.75,(height+145*unit)*2.85,depth*4.0);
+    }else if(layout.variant==='ender5_cube'){
+      controls.target.set(0,height*.48,0);
+      distance=Math.max(span*3.85,(height+130*unit)*2.95,depth*4.05);
+    }else if(layout.variant==='cr30_belt'){
+      controls.target.set(0,height*.42,0);
+      distance=Math.max(span*3.55,depth*3.45,(height+160*unit)*3.25);
+    }else if(layout.isCrealityK2){
+      const cfsH=layout.hasCfs?265*unit:75*unit;
+      controls.target.set(0,layout.hasCfs?height*.64+55*unit:height*.50,0);
+      distance=Math.max(span*(layout.hasCfs?4.25:3.65),(height+cfsH)*3.15,depth*(layout.hasCfs?4.35:3.85));
+    }else if(layout.isCrealityCoreXY){
+      const cfsH=layout.hasCfs?255*unit:110*unit;
+      controls.target.set(0,layout.hasCfs?height*.62+48*unit:height*.48,0);
+      distance=Math.max(span*(layout.hasCfs?4.15:3.6),(height+cfsH)*3.0,depth*(layout.hasCfs?4.2:3.7));
     }else{
       controls.target.set(0,height*.41,0);
       distance=Math.max(span*3.14,(height+65*unit)*2.41,depth*(layout.bedMoves?3.65:3.08));

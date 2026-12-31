@@ -441,8 +441,27 @@ function buildCrealityHiRig(scene, layout, light) {
   const archW = columnX * 2 + columnW;
   rbox(group, graphite, archW - 8 * u, 19 * u, 34 * u, 0, topY + 4 * u, columnZ, 5 * u, 3);
 
-  // --- 4. Top-Center Spool Holder + Vertical Filament Spool ---
+  // --- 4. Top-Center Spool Holder + Vertical Filament Spool (OR Side CFS Combo!) ---
   const spool = buildTopSpoolAssembly(group, u, topY + 14 * u, columnZ, graphite, matteBlack, '#17b84f');
+  let cfs = null;
+  let cfsLidGlass = null;
+  if (layout.hasCfs) {
+    cfsLidGlass = new T.MeshStandardMaterial({
+      color: 0x8ea6b8, metalness: 0.10, roughness: 0.08,
+      transparent: true, opacity: 0.26, depthWrite: false, side: T.DoubleSide,
+    });
+    cfs = buildCfsUnit(group, u, baseBottomY - 8 * u, tiBase, graphite, cfsLidGlass);
+    cfs.cfs.position.set(-(baseW / 2 + 166 * u), baseBottomY - 2 * u, -8 * u);
+    cfs.cfs.scale.setScalar(0.92);
+    // Clean PTFE feeder tube curving from right side of CFS into Creality Hi gantry
+    const cfsPtfe = new T.CatmullRomCurve3([
+      new T.Vector3(-(baseW / 2 + 54 * u), baseBottomY + 86 * u, -4 * u),
+      new T.Vector3(-(columnX + 34 * u), baseTopY + 140 * u, columnZ + 8 * u),
+      new T.Vector3(-columnX + 6 * u, topY - 40 * u, columnZ + 12 * u),
+      new T.Vector3(0, topY - 12 * u, columnZ + 2 * u),
+    ]);
+    add(group, new T.TubeGeometry(cfsPtfe, 28, 2.2 * u, 10, false), ptfeMat);
+  }
 
   // --- 5. Authentic Matte Black Epoxy Resin Plate (y = -0.06u to prevent Z-fighting!) ---
   const plateTex = createBuildPlateTexture(w, d, 'CAUTION: HOT', `BUILD VOLUME ${w}×${d}×${h}mm³`);
@@ -533,7 +552,8 @@ function buildCrealityHiRig(scene, layout, light) {
   // Collect standard chassis materials for clean X-ray / 透過表示 toggle
   const materials = new Set();
   group.traverse(obj => {
-    if (obj.material && obj !== screenGlass && obj !== baseBadge && obj !== toolFace && obj !== rim) {
+    if (obj.material && obj.material !== cfsLidGlass &&
+        obj !== screenGlass && obj !== baseBadge && obj !== toolFace && obj !== rim && obj !== cfs?.frontLcd) {
       materials.add(obj.material);
     }
   });
@@ -594,6 +614,7 @@ function buildCrealityHiRig(scene, layout, light) {
     screenGlass.visible = !enabled;
     baseBadge.visible = !enabled;
     toolFace.visible = !enabled;
+    if (cfs) cfs.frontLcd.visible = !enabled;
   }
 
   function setStatus(info) {
@@ -605,17 +626,88 @@ function buildCrealityHiRig(scene, layout, light) {
   return {bed, group, move, transparent, effects, setStatus};
 }
 
+// Reusable realistic Creality Filament System (CFS) 4-spool dry box for Combo models
+function buildCfsUnit(parent, u, mountY, silverMat, darkMat, lidGlassMat) {
+  const cfs = new T.Group();
+  // Real CFS dimensions ~379 W × 314 D × 276 H (scaled proportionally)
+  const cw = 296 * u, cd = 230 * u, chBase = 86 * u, chLid = 104 * u;
+  cfs.position.set(0, mountY, -6 * u);
+  parent.add(cfs);
+
+  const tub = new T.Mesh(new RoundedBoxGeometry(cw, chBase, cd, 3, 12 * u), silverMat);
+  tub.position.set(0, chBase / 2, 0);
+  tub.castShadow = true; tub.receiveShadow = true;
+  cfs.add(tub);
+
+  const seam = new T.Mesh(new RoundedBoxGeometry(cw + 2 * u, 8 * u, cd + 2 * u, 2, 4 * u), darkMat);
+  seam.position.set(0, chBase, 0);
+  cfs.add(seam);
+
+  const lcdCanvas = document.createElement('canvas');
+  lcdCanvas.width = 256; lcdCanvas.height = 96;
+  const ctx = lcdCanvas.getContext('2d');
+  ctx.fillStyle = '#0c1116'; ctx.fillRect(0, 0, 256, 96);
+  ctx.fillStyle = '#20d160'; ctx.font = 'bold 22px system-ui, sans-serif'; ctx.fillText('CFS', 18, 34);
+  ctx.fillStyle = '#92a5b6'; ctx.font = '14px system-ui, sans-serif'; ctx.fillText('4-SLOT DRY BOX', 18, 66);
+  ctx.fillStyle = '#f2f6fa'; ctx.font = 'bold 24px system-ui, sans-serif'; ctx.textAlign = 'right';
+  ctx.fillText('24°C  19%', 240, 56);
+  const lcdTex = new T.CanvasTexture(lcdCanvas); lcdTex.colorSpace = T.SRGBColorSpace;
+  const frontBezel = new T.Mesh(new RoundedBoxGeometry(108 * u, 36 * u, 5 * u, 2, 4 * u), darkMat);
+  frontBezel.position.set(0, chBase * 0.56, cd / 2 + 1.5 * u);
+  cfs.add(frontBezel);
+  const frontLcd = new T.Mesh(new T.PlaneGeometry(98 * u, 28 * u), new T.MeshBasicMaterial({map: lcdTex}));
+  frontLcd.position.set(0, chBase * 0.56, cd / 2 + 4.3 * u);
+  cfs.add(frontLcd);
+
+  const spoolColors = ['#18ba52', '#ff7a00', '#e6ebf0', '#2b82f6'];
+  const flangeMat = new T.MeshStandardMaterial({color: 0x262b31, roughness: 0.65, metalness: 0.15});
+  const slotSpacing = (cw - 56 * u) / 4;
+  for (let i = 0; i < 4; i++) {
+    const sx = -(3 * slotSpacing) / 2 + i * slotSpacing;
+    const sy = chBase + 38 * u;
+    const coilMat = new T.MeshStandardMaterial({color: spoolColors[i], roughness: 0.48, metalness: 0.04});
+    const coil = new T.Mesh(new T.CylinderGeometry(62 * u, 62 * u, 39 * u, 28), coilMat);
+    coil.rotation.z = Math.PI / 2; coil.position.set(sx, sy, -8 * u);
+    cfs.add(coil);
+    for (const dx of [-20.5 * u, 20.5 * u]) {
+      const fl = new T.Mesh(new T.CylinderGeometry(70 * u, 70 * u, 3 * u, 28), flangeMat);
+      fl.rotation.z = Math.PI / 2; fl.position.set(sx + dx, sy, -8 * u);
+      cfs.add(fl);
+    }
+    const led = new T.Mesh(new T.BoxGeometry(10 * u, 2.5 * u, 1.5 * u),
+      new T.MeshBasicMaterial({color: i === 0 ? 0x20d160 : 0x5c6f7e}));
+    led.position.set(sx, chBase - 14 * u, cd / 2 + 1.2 * u);
+    cfs.add(led);
+  }
+
+  const lid = new T.Mesh(new RoundedBoxGeometry(cw - 4 * u, chLid, cd - 4 * u, 4, 18 * u), lidGlassMat);
+  lid.position.set(0, chBase + chLid / 2 + 2 * u, 0);
+  lid.castShadow = false;
+  cfs.add(lid);
+
+  const lip = new T.Mesh(new RoundedBoxGeometry(cw * 0.45, 5 * u, 8 * u, 2, 2 * u), darkMat);
+  lip.position.set(0, chBase + 10 * u, cd / 2 + 2 * u);
+  cfs.add(lip);
+
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const ft = new T.Mesh(new T.CylinderGeometry(10 * u, 11 * u, 6 * u, 16), darkMat);
+      ft.position.set(sx * (cw / 2 - 26 * u), -2.5 * u, sz * (cd / 2 - 26 * u));
+      cfs.add(ft);
+    }
+  }
+  return {cfs, frontLcd};
+}
+
 // =============================================================================
-// 2. Dedicated Creality CoreXY Rig (K2 / K2 Plus / K2 Pro vs K1 / K1C / K1 Max)
-//    Researched exterior specs:
-//    - K2 series: heavy Matrix die-cast dark-titanium exoskeleton, big ergonomic
-//      vertical door handle, upper-right slim 4.3" LCD, green ▲ toolhead
-//    - K1 series: sleek chamfered dark-slate cube, smoked glass door panels,
-//      lower-right angled 4.3" LCD, top lid bar handle
-//    - Toolhead parked cleanly near the top back so the live print stays visible
+// 2. Dedicated Creality CoreXY Rig
+//    Covers: k2_combo, k1_enclosed, k1_open (K1 SE), sermoon_pro (D3/V1/M300/Z2/mBox)
 // =============================================================================
 function buildCrealityCoreXYRig(scene, layout, light) {
-  const {width: w, depth: d, height: h, unit: u, cx, cy, outline, modelName, isCrealityK2} = layout;
+  const {width: w, depth: d, height: h, unit: u, cx, cy, outline, modelName, variant, hasCfs} = layout;
+  const isK2 = variant === 'k2_combo';
+  const isK1Open = variant === 'k1_open';
+  const isSermoon = variant === 'sermoon_pro';
   const group = new T.Group(), bed = new T.Group(), bridge = new T.Group();
   const beam = new T.Group(), carriage = new T.Group();
   group.add(bed, bridge);
@@ -623,19 +715,28 @@ function buildCrealityCoreXYRig(scene, layout, light) {
   beam.add(carriage);
   scene.add(group);
 
-  const frameMat = new T.MeshStandardMaterial({
-    color: isCrealityK2 ? 0x454b54 : 0x343a42,
-    metalness: isCrealityK2 ? 0.56 : 0.44,
-    roughness: isCrealityK2 ? 0.30 : 0.38,
+  const tiBody = new T.MeshStandardMaterial({
+    color: isSermoon ? 0xd2d8de : (isK2 ? 0x61676f : (isK1Open ? 0x262b31 : 0x3b414a)),
+    metalness: isSermoon ? 0.25 : (isK2 ? 0.50 : 0.42),
+    roughness: isSermoon ? 0.36 : (isK2 ? 0.34 : 0.38),
   });
-  const silver = new T.MeshStandardMaterial({color: 0xaab2ba, metalness: 0.65, roughness: 0.28});
-  const graphite = new T.MeshStandardMaterial({color: 0x1c2026, metalness: 0.16, roughness: 0.60});
+  const sidePanel = new T.MeshStandardMaterial({
+    color: isSermoon ? 0xe1e6eb : (isK2 ? 0x454b53 : 0x2c3239),
+    metalness: isSermoon ? 0.14 : 0.40,
+    roughness: isSermoon ? 0.42 : 0.42,
+  });
+  const silver = new T.MeshStandardMaterial({color: 0xb2bac2, metalness: 0.68, roughness: 0.26});
+  const graphite = new T.MeshStandardMaterial({color: 0x1b1f25, metalness: 0.16, roughness: 0.62});
   const glass = new T.MeshStandardMaterial({
-    color: 0x8ea9bc, metalness: 0.12, roughness: 0.08,
-    transparent: true, opacity: isCrealityK2 ? 0.14 : 0.17, depthWrite: false, side: T.DoubleSide,
+    color: 0x708b9e, metalness: 0.16, roughness: 0.08,
+    transparent: true, opacity: isK2 ? 0.16 : 0.20, depthWrite: false, side: T.DoubleSide,
+  });
+  const cfsLidGlass = new T.MeshStandardMaterial({
+    color: 0x8ea6b8, metalness: 0.10, roughness: 0.08,
+    transparent: true, opacity: 0.26, depthWrite: false, side: T.DoubleSide,
   });
   const accentLed = new T.MeshBasicMaterial({color: light ? 0x008959 : 0x20d160});
-  const whiteLed = new T.MeshBasicMaterial({color: 0xeaf4ff});
+  const whiteLed = new T.MeshBasicMaterial({color: 0xf0f7ff});
 
   const add = (parent, geom, mat, x = 0, y = 0, z = 0) => {
     const m = new T.Mesh(geom, mat);
@@ -653,79 +754,122 @@ function buildCrealityCoreXYRig(scene, layout, light) {
     return m;
   };
 
-  const ow = w + (isCrealityK2 ? 78 : 64) * u;
-  const od = d + (isCrealityK2 ? 72 : 58) * u;
-  const topY = h + 58 * u;
+  const ow = w + (isK2 ? 82 : isSermoon ? 86 : 66) * u;
+  const od = d + (isK2 ? 78 : isSermoon ? 82 : 60) * u;
+  const topY = h + 60 * u;
   const baseY = -28 * u;
-  const colW = (isCrealityK2 ? 26 : 19) * u;
+  const colW = (isK2 ? 32 : isSermoon ? 34 : 20) * u;
+  const innerH = topY - baseY - 24 * u;
+  const midY = (topY + baseY) / 2;
 
-  // Base chassis & top frame ring
-  rbox(group, graphite, ow, isCrealityK2 ? 36 * u : 28 * u, od, 0, baseY - 12 * u, 0, isCrealityK2 ? 8 * u : 6 * u);
-  rbox(group, frameMat, ow, isCrealityK2 ? 28 * u : 20 * u, od, 0, topY, 0, isCrealityK2 ? 7 * u : 5 * u);
+  rbox(group, isSermoon ? tiBody : graphite, ow, isK2 ? 40 * u : 28 * u, od, 0, baseY - 12 * u, 0, isSermoon ? 14 * u : (isK2 ? 10 * u : 6 * u));
+  rbox(group, tiBody, ow, isK2 ? 32 * u : 24 * u, od, 0, topY, 0, isSermoon ? 14 * u : (isK2 ? 8 * u : 5 * u));
+  rbox(group, graphite, ow - 44 * u, 4 * u, od - 44 * u, 0, topY + 15 * u, 0, 2 * u);
 
-  // Corner pillars (Matrix exoskeleton for K2, sleek chamfered for K1)
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      rbox(group, frameMat, colW, topY - baseY + 6 * u, colW,
-        sx * (ow / 2 - colW / 2), (topY + baseY) / 2, sz * (od / 2 - colW / 2), isCrealityK2 ? 6 * u : 4 * u);
-      cyl(group, graphite, 13 * u, 15 * u, 9 * u,
-        sx * (ow / 2 - 24 * u), baseY - (isCrealityK2 ? 34 : 29) * u, sz * (od / 2 - 24 * u));
+      rbox(group, tiBody, colW, topY - baseY + 12 * u, colW,
+        sx * (ow / 2 - colW / 2), midY, sz * (od / 2 - colW / 2), isSermoon ? 12 * u : (isK2 ? 8 * u : 4 * u));
+      cyl(group, graphite, 14 * u, 16 * u, 10 * u,
+        sx * (ow / 2 - 28 * u), baseY - (isK2 ? 35 : 29) * u, sz * (od / 2 - 28 * u));
     }
   }
-  // Smoked glass side & rear panels
+
+  // Side/Rear enclosures differ authentically across K2, K1, K1 SE (open), Sermoon (white cabinet)!
+  if (isK2 || isSermoon) {
+    for (const sx of [-1, 1]) {
+      rbox(group, sidePanel, 5 * u, innerH + 6 * u, od - colW * 1.6, sx * (ow / 2 - 6 * u), midY, 0, 2 * u);
+      if (isK2) {
+        for (let i = 0; i < 4; i++) {
+          rbox(group, graphite, 2 * u, innerH * 0.24, 6 * u, sx * (ow / 2 - 3 * u), baseY + 58 * u, -42 * u + i * 24 * u, 1 * u);
+        }
+      }
+    }
+    rbox(group, sidePanel, ow - colW * 1.6, innerH + 6 * u, 6 * u, 0, midY, -(od / 2 - 6 * u), 2 * u);
+    rbox(group, whiteLed, ow * 0.62, 3.5 * u, 5 * u, 0, topY - 18 * u, od / 2 - 24 * u, 1 * u);
+  } else if (!isK1Open) {
+    for (const sx of [-1, 1]) {
+      const sg = add(group, new T.PlaneGeometry(od - colW * 2, innerH), glass, sx * (ow / 2 - 4 * u), midY, 0);
+      sg.rotation.y = Math.PI / 2; sg.castShadow = false;
+    }
+    const bg = add(group, new T.PlaneGeometry(ow - colW * 2, innerH), glass, 0, midY, -(od / 2 - 4 * u));
+    bg.castShadow = false;
+  }
+
+  // Dual Z leadscrews inside chamber
   for (const sx of [-1, 1]) {
-    const sg = add(group, new T.PlaneGeometry(od - colW * 2, topY - baseY - 26 * u), glass,
-      sx * (ow / 2 - 4 * u), (topY + baseY) / 2, 0);
-    sg.rotation.y = Math.PI / 2; sg.castShadow = false;
-  }
-  const bg = add(group, new T.PlaneGeometry(ow - colW * 2, topY - baseY - 26 * u), glass,
-    0, (topY + baseY) / 2, -(od / 2 - 4 * u));
-  bg.castShadow = false;
-
-  // Front glass door frame outline + ergonomic handle
-  if (isCrealityK2) {
-    // Beefy vertical aluminum ergonomic handle on right-center front door
-    rbox(group, silver, 10 * u, 132 * u, 12 * u, ow * 0.24, (topY + baseY) * 0.48, od / 2 + 7 * u, 3 * u);
-    rbox(group, graphite, 6 * u, 118 * u, 6 * u, ow * 0.24, (topY + baseY) * 0.48, od / 2 + 2 * u, 2 * u);
-    // Chamber interior top white LED strips
-    rbox(group, whiteLed, ow * 0.56, 3 * u, 4 * u, 0, topY - 16 * u, od / 2 - 18 * u, 1 * u);
-  } else {
-    // K1 minimalist top lid bar handle + slim door pull
-    rbox(group, silver, ow * 0.40, 6 * u, 8 * u, 0, topY + 13 * u, od / 2 - 14 * u, 2 * u);
-    rbox(group, graphite, 7 * u, 68 * u, 9 * u, -ow / 2 + colW + 18 * u, (topY + baseY) * 0.52, od / 2 + 5 * u, 2 * u);
+    cyl(group, silver, 4.2 * u, 4.2 * u, innerH, sx * (w / 2 + 12 * u), midY - 6 * u, 0, 'y');
   }
 
-  // Live 4.3" touchscreen (upper-right integrated for K2, lower-right angled for K1)
-  const screen = createCrealityScreen(modelName || (isCrealityK2 ? 'Creality K2' : 'Creality K1'), false);
+  // Framed front glass door (skipped on open-frame K1 SE!)
+  if (!isK1Open) {
+    const doorW = ow - colW * 2 - 4 * u;
+    const doorH = innerH + 2 * u;
+    const doorZ = od / 2 - 1.5 * u;
+    const frontGlass = add(group, new T.PlaneGeometry(doorW, doorH), glass, 0, midY, doorZ);
+    frontGlass.castShadow = false;
+    const fThick = isSermoon ? 10 * u : 7 * u;
+    rbox(group, graphite, doorW + fThick, fThick, 4 * u, 0, midY + doorH / 2 - fThick / 2, doorZ, 1 * u);
+    rbox(group, graphite, doorW + fThick, fThick, 4 * u, 0, midY - doorH / 2 + fThick / 2, doorZ, 1 * u);
+    rbox(group, graphite, fThick, doorH, 4 * u, -doorW / 2 + fThick / 2, midY, doorZ, 1 * u);
+    rbox(group, graphite, fThick, doorH, 4 * u, doorW / 2 - fThick / 2, midY, doorZ, 1 * u);
+
+    if (isK2) {
+      for (const hy of [midY + doorH * 0.30, midY - doorH * 0.30]) {
+        rbox(group, tiBody, 14 * u, 28 * u, 10 * u, -doorW / 2 - 1 * u, hy, doorZ + 2 * u, 2 * u);
+      }
+      const hx = doorW / 2 - 10 * u;
+      rbox(group, tiBody, 14 * u, 138 * u, 12 * u, hx, midY, doorZ + 12 * u, 4 * u);
+      rbox(group, silver, 8 * u, 124 * u, 4 * u, hx, midY, doorZ + 18 * u, 2 * u);
+      for (const hy of [midY + 52 * u, midY - 52 * u]) {
+        rbox(group, graphite, 10 * u, 12 * u, 14 * u, hx, hy, doorZ + 6 * u, 2 * u);
+      }
+    } else if (isSermoon) {
+      rbox(group, graphite, 10 * u, 54 * u, 10 * u, doorW / 2 - 10 * u, midY, doorZ + 6 * u, 3 * u);
+    } else {
+      rbox(group, silver, ow * 0.40, 6 * u, 8 * u, 0, topY + 14 * u, od / 2 - 14 * u, 2 * u);
+      rbox(group, silver, 8 * u, 74 * u, 10 * u, doorW / 2 - 8 * u, midY, doorZ + 7 * u, 2 * u);
+    }
+  }
+
+  const screenLabel = modelName || (isK2 ? 'Creality K2 Plus' : isSermoon ? 'Sermoon' : 'Creality K1');
+  const screen = createCrealityScreen(screenLabel, false);
   const screenMount = new T.Group();
-  if (isCrealityK2) {
-    screenMount.position.set(ow * 0.24, topY + 2 * u, od / 2 + 12 * u);
-    screenMount.rotation.x = -0.35;
+  if (isK2) {
+    screenMount.position.set(ow * 0.25, topY + 2 * u, od / 2 + 12 * u);
+    screenMount.rotation.x = -0.22;
   } else {
-    screenMount.position.set(ow * 0.26, baseY - 10 * u, od / 2 + 12 * u);
-    screenMount.rotation.x = -0.45;
+    screenMount.position.set(ow * 0.25, baseY - 12 * u, od / 2 + 12 * u);
+    screenMount.rotation.x = -0.35;
   }
   group.add(screenMount);
-  rbox(screenMount, graphite, 78 * u, 50 * u, 6 * u, 0, 0, 0, 3 * u);
-  const screenGlass = new T.Mesh(
-    new T.PlaneGeometry(70 * u, 42 * u),
-    new T.MeshBasicMaterial({map: screen.tex})
-  );
-  screenGlass.position.set(0, 0, 3.3 * u);
+  rbox(screenMount, graphite, 88 * u, 56 * u, 8 * u, 0, 0, 0, 4 * u);
+  const screenGlass = new T.Mesh(new T.PlaneGeometry(80 * u, 48 * u), new T.MeshBasicMaterial({map: screen.tex}));
+  screenGlass.position.set(0, 0, 4.4 * u);
   screenMount.add(screenGlass);
 
-  // Front top badge
   const bc = document.createElement('canvas'); bc.width = 512; bc.height = 80;
   const bctx = bc.getContext('2d');
-  bctx.fillStyle = '#e6edf4'; bctx.font = 'bold 38px system-ui, sans-serif';
+  bctx.fillStyle = isSermoon ? '#1c242c' : '#f2f6fa'; bctx.font = 'bold 36px system-ui, sans-serif';
   bctx.textAlign = 'left'; bctx.textBaseline = 'middle';
-  bctx.fillText(modelName || (isCrealityK2 ? 'CREALITY K2' : 'CREALITY K1'), 20, 40);
+  bctx.fillText(screenLabel.toUpperCase(), 16, 40);
   const btex = new T.CanvasTexture(bc); btex.colorSpace = T.SRGBColorSpace;
-  const badgeMesh = new T.Mesh(new T.PlaneGeometry(124 * u, 19 * u), new T.MeshBasicMaterial({map: btex, transparent: true, opacity: 0.92}));
-  badgeMesh.position.set(-ow * 0.16, topY, od / 2 + 1.2 * u);
+  const badgeMesh = new T.Mesh(new T.PlaneGeometry(156 * u, 24 * u), new T.MeshBasicMaterial({map: btex, transparent: true, opacity: 0.94}));
+  badgeMesh.position.set(-ow * 0.22, topY + 1 * u, od / 2 + 1.2 * u);
   group.add(badgeMesh);
 
-  // Matte black textured build plate (y = -0.06u to prevent Z-fighting!)
+  let cfs = null;
+  if (hasCfs && !isSermoon) {
+    cfs = buildCfsUnit(group, u, topY + 19 * u, tiBody, graphite, cfsLidGlass);
+    const backPtfe = new T.CatmullRomCurve3([
+      new T.Vector3(0, topY + 60 * u, -(od / 2 - 28 * u)),
+      new T.Vector3(0, topY + 42 * u, -(od / 2 + 26 * u)),
+      new T.Vector3(0, topY - 40 * u, -(od / 2 + 18 * u)),
+      new T.Vector3(0, topY - 72 * u, -(od / 2 + 2 * u)),
+    ]);
+    add(group, new T.TubeGeometry(backPtfe, 24, 2.4 * u, 8, false), new T.MeshStandardMaterial({color: 0xdde5ea, roughness: 0.4, transparent: true, opacity: 0.85}));
+  }
+
   const plateTex = createBuildPlateTexture(w, d, 'CAUTION: HOT', `${w}×${d}×${h}mm³`);
   const shape = new T.Shape(outline.map(([x, y]) => new T.Vector2(x - cx, y - cy)));
   const face = new T.ShapeGeometry(shape);
@@ -734,22 +878,24 @@ function buildCrealityCoreXYRig(scene, layout, light) {
   const plateMat = new T.MeshStandardMaterial({map: plateTex, roughness: 0.52, metalness: 0.14, side: T.FrontSide});
   const plate = add(bed, face, plateMat, 0, -0.06 * u, 0);
   plate.rotation.x = -Math.PI / 2; plate.castShadow = false; plate.receiveShadow = true;
-  const deck = add(bed, new T.ExtrudeGeometry(shape, {depth: 6 * u, bevelEnabled: false}), graphite, 0, -6.2 * u, 0);
+  const deck = add(bed, new T.ExtrudeGeometry(shape, {depth: 7 * u, bevelEnabled: false}), graphite, 0, -7.2 * u, 0);
   deck.rotation.x = -Math.PI / 2;
 
-  // CoreXY gantry & toolhead parked STATIC near the top rear so the live print is unobstructed
-  const parkY = topY - 56 * u;
+  const parkY = topY - 66 * u;
   bridge.position.y = parkY;
-  beam.position.z = -d * 0.28;
+  beam.position.z = -d * 0.20;
   carriage.position.x = 0;
-  rbox(beam, silver, ow - colW * 2 - 4 * u, 11 * u, 11 * u, 0, 26 * u, 0, 2 * u);
-  rbox(carriage, graphite, 44 * u, 50 * u, 38 * u, 0, 26 * u, 0, 7 * u);
-  rbox(carriage, silver, 36 * u, 32 * u, 5 * u, 0, 26 * u, 18 * u, 3 * u);
-  rbox(carriage, accentLed, 14 * u, 3 * u, 1.5 * u, 0, 38 * u, 21 * u, 1 * u);
+  rbox(beam, silver, ow - colW * 2 - 4 * u, 13 * u, 13 * u, 0, 26 * u, 0, 2 * u);
+  rbox(carriage, graphite, 48 * u, 56 * u, 40 * u, 0, 26 * u, 0, 8 * u);
+  rbox(carriage, silver, 40 * u, 38 * u, 6 * u, 0, 26 * u, 19 * u, 4 * u);
+  rbox(carriage, accentLed, 16 * u, 4 * u, 1.5 * u, 0, 40 * u, 22.4 * u, 1 * u);
 
   const materials = new Set();
   group.traverse(obj => {
-    if (obj.material && obj.material !== glass && obj !== screenGlass && obj !== badgeMesh) materials.add(obj.material);
+    if (obj.material && obj.material !== glass && obj.material !== cfsLidGlass &&
+        obj !== screenGlass && obj !== badgeMesh && obj !== cfs?.frontLcd) {
+      materials.add(obj.material);
+    }
   });
 
   function effects(active, t) {
@@ -759,7 +905,7 @@ function buildCrealityCoreXYRig(scene, layout, light) {
   function move() {
     bed.position.z = 0;
     bridge.position.y = parkY;
-    beam.position.z = -d * 0.28;
+    beam.position.z = -d * 0.20;
     carriage.position.x = 0;
   }
   function transparent(enabled) {
@@ -772,11 +918,137 @@ function buildCrealityCoreXYRig(scene, layout, light) {
     plate.receiveShadow = !enabled;
     screenGlass.visible = !enabled;
     badgeMesh.visible = !enabled;
+    if (cfs) cfs.frontLcd.visible = !enabled;
   }
   function setStatus(info) { screen.paint(info); }
 
   move();
   return {bed, group, move, transparent, effects, setStatus};
+}
+
+// =============================================================================
+// 3. Dedicated Creality Ender-5 Open-Frame Extrusion Cube Rig
+//    Covers: Ender-5 Max / Plus / S1 / Sonic_Ender-5 S1
+// =============================================================================
+function buildCrealityEnder5Rig(scene, layout, light) {
+  const {width: w, depth: d, height: h, unit: u, cx, cy, outline, modelName} = layout;
+  const group = new T.Group(), bed = new T.Group(), bridge = new T.Group();
+  const beam = new T.Group(), carriage = new T.Group();
+  group.add(bed, bridge); bridge.add(beam); beam.add(carriage); scene.add(group);
+
+  const blackAlu = new T.MeshStandardMaterial({color: 0x20242a, metalness: 0.42, roughness: 0.46});
+  const silver = new T.MeshStandardMaterial({color: 0xaab2ba, metalness: 0.68, roughness: 0.28});
+  const accentLed = new T.MeshBasicMaterial({color: light ? 0x008959 : 0x20d160});
+  const add = (parent, geom, mat, x = 0, y = 0, z = 0) => {
+    const m = new T.Mesh(geom, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
+  };
+  const rbox = (p, m, bw, bh, bd, x, y, z, r = 0) => add(p, r ? new RoundedBoxGeometry(bw, bh, bd, 2, r) : new T.BoxGeometry(bw, bh, bd), m, x, y, z);
+
+  const ow = w + 76 * u, od = d + 76 * u, topY = h + 46 * u, baseY = -26 * u, ex = 16 * u;
+  const midY = (topY + baseY) / 2;
+  // 4 vertical corner extrusions
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      rbox(group, blackAlu, ex, topY - baseY + ex, ex, sx * (ow / 2 - ex / 2), midY, sz * (od / 2 - ex / 2), 2 * u);
+    }
+    // Top & bottom side rails
+    rbox(group, blackAlu, ex, ex, od, sx * (ow / 2 - ex / 2), topY, 0, 2 * u);
+    rbox(group, blackAlu, ex, ex, od, sx * (ow / 2 - ex / 2), baseY, 0, 2 * u);
+  }
+  // Top & bottom front/rear crossbeams
+  for (const sz of [-1, 1]) {
+    rbox(group, blackAlu, ow, ex, ex, 0, topY, sz * (od / 2 - ex / 2), 2 * u);
+    rbox(group, blackAlu, ow, ex, ex, 0, baseY, sz * (od / 2 - ex / 2), 2 * u);
+  }
+  // Lower control plinth box
+  rbox(group, blackAlu, ow - 8 * u, 38 * u, od * 0.42, 0, baseY - 22 * u, od * 0.24, 5 * u);
+  // Dual Z leadscrews at left/right middle
+  for (const sx of [-1, 1]) {
+    const rod = add(group, new T.CylinderGeometry(4 * u, 4 * u, topY - baseY - 24 * u, 16), silver, sx * (w / 2 + 16 * u), midY, -8 * u);
+    rod.castShadow = true;
+  }
+  // Right-side angled 4.3" touchscreen
+  const screen = createCrealityScreen(modelName || 'Ender-5', false);
+  const sm = new T.Group(); sm.position.set(ow * 0.26, baseY - 12 * u, od / 2 + 14 * u); sm.rotation.x = -0.42; group.add(sm);
+  rbox(sm, blackAlu, 78 * u, 50 * u, 6 * u, 0, 0, 0, 3 * u);
+  const screenGlass = new T.Mesh(new T.PlaneGeometry(70 * u, 42 * u), new T.MeshBasicMaterial({map: screen.tex}));
+  screenGlass.position.set(0, 0, 3.3 * u); sm.add(screenGlass);
+
+  // Build plate (y = -0.06u)
+  const plateTex = createBuildPlateTexture(w, d, 'CAUTION: HOT', `${w}×${d}×${h}mm³`);
+  const shape = new T.Shape(outline.map(([x, y]) => new T.Vector2(x - cx, y - cy)));
+  const face = new T.ShapeGeometry(shape);
+  const posAttr = face.getAttribute('position'), uvAttr = face.getAttribute('uv');
+  for (let i = 0; i < posAttr.count; i++) uvAttr.setXY(i, posAttr.getX(i) / w + 0.5, posAttr.getY(i) / d + 0.5);
+  const plateMat = new T.MeshStandardMaterial({map: plateTex, roughness: 0.52, metalness: 0.14, side: T.FrontSide});
+  const plate = add(bed, face, plateMat, 0, -0.06 * u, 0); plate.rotation.x = -Math.PI / 2; plate.castShadow = false;
+  const deck = add(bed, new T.ExtrudeGeometry(shape, {depth: 6 * u, bevelEnabled: false}), blackAlu, 0, -6.2 * u, 0); deck.rotation.x = -Math.PI / 2;
+
+  // Top CoreXY gantry & toolhead parked static
+  const parkY = topY - 40 * u;
+  bridge.position.y = parkY; beam.position.z = -d * 0.22; carriage.position.x = 0;
+  rbox(beam, silver, ow - ex * 2, 12 * u, 12 * u, 0, 26 * u, 0, 2 * u);
+  rbox(carriage, blackAlu, 42 * u, 48 * u, 34 * u, 0, 24 * u, 0, 6 * u);
+  rbox(carriage, accentLed, 14 * u, 3 * u, 1.5 * u, 0, 38 * u, 18 * u, 1 * u);
+
+  const materials = new Set(); group.traverse(obj => { if (obj.material && obj !== screenGlass) materials.add(obj.material); });
+  return {
+    bed, group,
+    move() { bed.position.z = 0; bridge.position.y = parkY; beam.position.z = -d * 0.22; carriage.position.x = 0; },
+    effects(active, t) { return active ? t * 0.04 : undefined; },
+    transparent(en) {
+      for (const mat of materials) { mat.transparent = en; mat.opacity = en ? (mat === plateMat ? 0.14 : 0.10) : 1; mat.depthWrite = !en; mat.needsUpdate = true; }
+      plate.receiveShadow = !en; screenGlass.visible = !en;
+    },
+    setStatus(info) { screen.paint(info); },
+  };
+}
+
+// =============================================================================
+// 4. Dedicated Creality CR-30 45° Infinite Conveyor-Belt Printer Rig
+// =============================================================================
+function buildCrealityCR30Rig(scene, layout, light) {
+  const {width: w, depth: d, height: h, unit: u, cx, cy, outline} = layout;
+  const group = new T.Group(), bed = new T.Group();
+  group.add(bed); scene.add(group);
+  const blackAlu = new T.MeshStandardMaterial({color: 0x1e2228, metalness: 0.36, roughness: 0.48});
+  const beltMat = new T.MeshStandardMaterial({color: 0x252a30, metalness: 0.08, roughness: 0.85});
+  const redAccent = new T.MeshStandardMaterial({color: 0xc93b3b, roughness: 0.45});
+  const silver = new T.MeshStandardMaterial({color: 0xaab2ba, metalness: 0.68, roughness: 0.28});
+  const add = (p, g, m, x = 0, y = 0, z = 0) => { const mesh = new T.Mesh(g, m); mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; p.add(mesh); return mesh; };
+  const rbox = (p, m, bw, bh, bd, x, y, z, r = 0) => add(p, r ? new RoundedBoxGeometry(bw, bh, bd, 2, r) : new T.BoxGeometry(bw, bh, bd), m, x, y, z);
+
+  // Heavy lower conveyor base frame + nylon rollers
+  rbox(group, blackAlu, w + 88 * u, 44 * u, d + 40 * u, 0, -24 * u, 0, 6 * u);
+  rbox(group, beltMat, w, 6 * u, d + 20 * u, 0, -3.2 * u, 0, 2 * u);
+  for (const sz of [-1, 1]) {
+    const roller = add(group, new T.CylinderGeometry(18 * u, 18 * u, w + 8 * u, 24), silver, 0, -14 * u, sz * (d / 2 + 12 * u));
+    roller.rotation.z = Math.PI / 2;
+  }
+  // Iconic 45° tilted CoreXY gantry arch
+  const tilt = new T.Group(); tilt.position.set(0, 6 * u, -d * 0.24); tilt.rotation.x = Math.PI / 4; group.add(tilt);
+  for (const sx of [-1, 1]) {
+    rbox(tilt, blackAlu, 22 * u, 240 * u, 24 * u, sx * (w / 2 + 24 * u), 110 * u, 0, 3 * u);
+    rbox(tilt, redAccent, 6 * u, 210 * u, 25 * u, sx * (w / 2 + 24 * u), 110 * u, 0, 1 * u);
+  }
+  rbox(tilt, blackAlu, w + 70 * u, 24 * u, 24 * u, 0, 230 * u, 0, 3 * u);
+  // Parked 45° printhead
+  rbox(tilt, silver, w + 42 * u, 14 * u, 14 * u, 0, 180 * u, 14 * u, 2 * u);
+  rbox(tilt, blackAlu, 42 * u, 46 * u, 36 * u, 0, 178 * u, 28 * u, 6 * u);
+
+  // Subtle front control knob + screen
+  const screen = createCrealityScreen('CR-30 Belt', true);
+  const sm = new T.Group(); sm.position.set(w * 0.34, -22 * u, d / 2 + 24 * u); sm.rotation.x = -0.35; group.add(sm);
+  rbox(sm, blackAlu, 72 * u, 44 * u, 6 * u, 0, 0, 0, 3 * u);
+  const screenGlass = new T.Mesh(new T.PlaneGeometry(64 * u, 36 * u), new T.MeshBasicMaterial({map: screen.tex}));
+  screenGlass.position.set(0, 0, 3.3 * u); sm.add(screenGlass);
+
+  const materials = new Set(); group.traverse(obj => { if (obj.material && obj !== screenGlass) materials.add(obj.material); });
+  return {
+    bed, group, move() {}, effects(a, t) { return a ? t * 0.04 : undefined; },
+    transparent(en) { for (const mat of materials) { mat.transparent = en; mat.opacity = en ? 0.12 : 1; mat.depthWrite = !en; mat.needsUpdate = true; } screenGlass.visible = !en; },
+    setStatus(info) { screen.paint(info); },
+  };
 }
 
 // =============================================================================
@@ -825,6 +1097,13 @@ function buildCrealityBedSlingerRig(scene, layout, light) {
 
   for (const sign of [-1, 1]) {
     rbox(group, frameMat, columnW, topY - baseTopY + 8 * u, columnD, sign * columnX, (topY + baseTopY) / 2, -6 * u, isV3Unibody ? 7 * u : 2 * u);
+    // Iconic diagonal rear A-frame reinforcement tie-rods on large CR-10 / CR-M4 series!
+    if (layout.variant === 'cr_m4_large') {
+      const rodLen = Math.hypot(topY - baseTopY - 24 * u, d * 0.56);
+      const rod = add(group, new T.CylinderGeometry(3.2 * u, 3.2 * u, rodLen, 12), silver,
+        sign * (columnX - 2 * u), (topY + baseTopY) / 2 - 12 * u, d * 0.20);
+      rod.rotation.x = Math.atan2(d * 0.56, topY - baseTopY - 24 * u);
+    }
   }
   rbox(group, frameMat, columnX * 2 + columnW, 18 * u, 26 * u, 0, topY + 2 * u, -6 * u, isV3Unibody ? 6 * u : 2 * u);
 
@@ -915,8 +1194,14 @@ function buildCrealityBedSlingerRig(scene, layout, light) {
 // Replace this factory to change the mechanical styling. All dimensions and
 // motions are local to the drawing. Nothing here describes a printable machine.
 export function createRig(scene, layout, light) {
-  if (layout.isCrealityHi) {
+  if (layout.variant === 'creality_hi' || layout.isCrealityHi) {
     return buildCrealityHiRig(scene, layout, light);
+  }
+  if (layout.variant === 'cr30_belt') {
+    return buildCrealityCR30Rig(scene, layout, light);
+  }
+  if (layout.variant === 'ender5_cube') {
+    return buildCrealityEnder5Rig(scene, layout, light);
   }
   if (layout.isCrealityCoreXY) {
     return buildCrealityCoreXYRig(scene, layout, light);

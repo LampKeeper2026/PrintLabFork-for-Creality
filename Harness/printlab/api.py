@@ -73,7 +73,7 @@ async def security_headers(request, call_next):
 @app.get("/api/health")
 def health():
     return {"ok": True, "version": __version__, "read_only": False,
-            "features": ["native-observation-v2", "material-slots-v2", "confirmation-card", "traceable-retry", "print-history-v1", "prepared-print-v1", "project-delete-v1", "native-emmc-sender-v1", "color-design-v1", "project-create-v1", "model-timeline-v1", "live-monitor-v1", "monitor-machine-v2", "creality-hi-v1", "solidcraft-cad-v1"]}
+            "features": ["native-observation-v2", "material-slots-v2", "confirmation-card", "traceable-retry", "print-history-v1", "prepared-print-v1", "project-delete-v1", "native-emmc-sender-v1", "color-design-v1", "project-create-v1", "model-timeline-v1", "live-monitor-v1", "monitor-machine-v2", "creality-hi-v1", "solidcraft-cad-v1", "antigravity-cli-v1"]}
 
 
 @app.get("/api/native/health")
@@ -381,6 +381,30 @@ def solidcraft_open(body: SolidCraftOpen, request: Request):
         folder = core.project_path(body.pid)
         target = core.safe_path(folder, body.relative_path)
         return solidcraft_bridge.launch_solidcraft(target, enable_control=body.enable_control)
+    except core.WorkflowError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/api/antigravity/status")
+def antigravity_status():
+    from . import antigravity_bridge
+    return antigravity_bridge.doctor()
+
+
+class AntigravityOpen(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pid: str | None = Field(default=None, pattern=r"^P[0-9]{3,}$")
+    prompt: str | None = Field(default=None, max_length=1000)
+
+
+@app.post("/api/antigravity/open")
+def antigravity_open(body: AntigravityOpen, request: Request):
+    """Launch interactive Antigravity CLI (agy) scoped to the workspace or a project folder."""
+    from . import antigravity_bridge
+    _session(request, write=True)
+    try:
+        target_dir = core.project_path(body.pid) if body.pid else core.ROOT
+        return antigravity_bridge.launch_antigravity(target_dir, prompt=body.prompt)
     except core.WorkflowError as exc:
         raise HTTPException(409, str(exc)) from exc
 
