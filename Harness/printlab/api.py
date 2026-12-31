@@ -345,6 +345,46 @@ def solidcraft_status():
     return solidcraft_bridge.doctor()
 
 
+@app.get("/api/projects/{pid}/solidcraft-files")
+def solidcraft_project_files(pid: str):
+    from . import solidcraft_bridge
+    if not re.fullmatch(r"P[0-9]{3,}", pid):
+        raise HTTPException(404, "Project not found")
+    folder = core.project_path(pid)
+    info = solidcraft_bridge.find_solidcraft()
+    return {
+        "project_id": pid,
+        "app_available": bool(info.get("app_path")),
+        "cli_available": bool(info.get("available")),
+        "files": solidcraft_bridge.list_project_cad_files(folder),
+    }
+
+
+class SolidCraftOpen(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pid: str | None = Field(default=None, pattern=r"^P[0-9]{3,}$")
+    relative_path: str | None = Field(default=None, max_length=512)
+    launch_only: bool = False
+    enable_control: bool = True
+
+
+@app.post("/api/solidcraft/open")
+def solidcraft_open(body: SolidCraftOpen, request: Request):
+    """Launch SolidCraft GUI (with --control 27878 MCP support) or open a project CAD file."""
+    from . import solidcraft_bridge
+    _session(request, write=True)
+    try:
+        if body.launch_only and not body.pid and not body.relative_path:
+            return solidcraft_bridge.launch_solidcraft(None, enable_control=body.enable_control)
+        if not body.pid or not body.relative_path:
+            raise HTTPException(422, "pid and relative_path are required unless launch_only is true")
+        folder = core.project_path(body.pid)
+        target = core.safe_path(folder, body.relative_path)
+        return solidcraft_bridge.launch_solidcraft(target, enable_control=body.enable_control)
+    except core.WorkflowError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @app.get("/api/bambuddy/status")
 def bambuddy_status():
     return bambuddy.probe_service()

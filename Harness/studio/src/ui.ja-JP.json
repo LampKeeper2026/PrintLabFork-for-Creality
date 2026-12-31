@@ -1230,5 +1230,12 @@
   "正在下载并校验 SHA-256…": "ダウンロード・SHA-256 検証中…",
   "已启动安装程序，请按提示完成更新。": "インストーラーを起動しました。画面の指示に従い更新を完了してください。",
   "更新检查失败：{0}": "更新確認に失敗しました: {0}",
+  "在 SolidCraft 中打开": "SolidCraft で編集",
+  "启动 SolidCraft": "SolidCraft を起動",
+  "正在启动 SolidCraft…": "SolidCraft を起動中…",
+  "已启动 SolidCraft（MCP 27878 就绪）": "SolidCraft を起動しました（MCP 27878 有効）",
+  "SolidCraft 实时连接：运行中（ポート {0}）": "SolidCraft MCP ライブ接続: 稼働中（ポート {0}）",
+  "SolidCraft 实时连接：未启动（ポート {0}）": "SolidCraft MCP ライブ接続: 待機中（ポート {0}）",
+  "下载 SolidCraft ↗": "SolidCraft を入手 ↗",
   "外部印刷": "外部印刷"
 }

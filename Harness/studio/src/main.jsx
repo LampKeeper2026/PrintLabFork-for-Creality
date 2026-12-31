@@ -459,6 +459,8 @@ function CrealityPlatesSection({ pid, data, compact = false }) {
 function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, open, refresh, summary }) {
   const [project, setProject] = useState(null),
     [crealityPlates, setCrealityPlates] = useState(null),
+    [cadFiles, setCadFiles] = useState(null),
+    [scBusy, setScBusy] = useState(false),
     [error, setError] = useState(''),
     [tab, setTab] = useState('brief');
   const [reload, setReload] = useState(0);
@@ -468,13 +470,15 @@ function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, o
     async function load() {
       const sequence = ++latest;
       try {
-        const [data, cp] = await Promise.all([
+        const [data, cp, sc] = await Promise.all([
           request('/api/projects/' + encodeURIComponent(id)),
           request('/api/projects/' + encodeURIComponent(id) + '/creality-plates').catch(() => null),
+          request('/api/projects/' + encodeURIComponent(id) + '/solidcraft-files').catch(() => null),
         ]);
         if (alive && sequence === latest) {
           setProject(data);
           setCrealityPlates(cp);
+          setCadFiles(sc);
           setError('');
         }
       } catch (e) {
@@ -609,6 +613,28 @@ function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, o
             <div className="model-stage-bottom">
               {row && <StarButton kind="revision" entity={p.id + ':' + revision} />}
               <span>{tr(row?.summary) || tr("等待模型生成")}</span>
+              {asArray(cadFiles?.files).length > 0 && cadFiles?.app_available && (
+                <button
+                  type="button"
+                  className="text-link"
+                  disabled={scBusy}
+                  onClick={async () => {
+                    setScBusy(true);
+                    try {
+                      await post('/api/solidcraft/open', {
+                        pid: p.id,
+                        relative_path: cadFiles.files[0].relative_path,
+                        enable_control: true,
+                      });
+                    } finally {
+                      setScBusy(false);
+                    }
+                  }}
+                >
+                  <ExternalLink size={15} />
+                  {scBusy ? tr("正在启动 SolidCraft…") : tr("在 SolidCraft 中打开")}
+                </button>
+              )}
               {model && (
                 <a className="text-link" href={model} download>
                   <Download size={15} />

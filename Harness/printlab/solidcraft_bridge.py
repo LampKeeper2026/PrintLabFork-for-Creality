@@ -345,10 +345,103 @@ def import_revision(
             return manifest
 
 
-def doctor(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Check SolidCraft installation and built-in AI skill availability."""
+def probe_live_control(port: int = 27878, timeout: float = 0.25) -> bool:
+    """Read-only check whether SolidCraft desktop app is listening with --control PORT."""
+    import socket
+    try:
+        with socket.create_connection(('127.0.0.1', int(port)), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def get_version(cli_path: str | None) -> str | None:
+    if not cli_path or not Path(cli_path).is_file():
+        return None
+    try:
+        r = subprocess.run([cli_path, '--version'], capture_output=True, text=True, timeout=8)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip().splitlines()[0][:64]
+    except OSError:
+        pass
+    return None
+
+
+def launch_solidcraft(
+    path: Path | None = None,
+    *,
+    enable_control: bool = True,
+    control_port: int = 27878,
+    cfg: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Launch SolidCraft GUI (optionally opening a .sc/.step file with --control PORT for MCP)."""
     info = find_solidcraft(cfg)
-    result = {**info, 'skills': [], 'gpu_tier': None}
+    app = info.get('app_path')
+    if not app or not Path(app).is_file():
+        raise core.WorkflowError('SolidCraft desktop application was not found on this machine')
+    args = [app]
+    if enable_control and not probe_live_control(control_port):
+        args.extend(['--control', str(int(control_port))])
+    if path is not None:
+        target = Path(path).resolve()
+        if not target.is_file() or target.suffix.lower() not in {'.sc', '.step', '.stp', '.3mf', '.stl'}:
+            raise core.WorkflowError('Unsupported CAD file format for SolidCraft')
+        args.append(str(target))
+    creation = 0x08000000 if sys.platform == 'win32' else 0
+    subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=creation)
+    return {
+        'opened': True,
+        'app': app,
+        'path': str(path) if path else None,
+        'control_port': int(control_port) if enable_control else None,
+        'note': 'SolidCraft を起動しました（MCP ライブ制御ポート対応）。',
+    }
+
+
+def list_project_cad_files(project_dir: Path) -> list[dict[str, Any]]:
+    """List SolidCraft-editable .sc / .step / .stp files inside a PrintLab project."""
+    root = Path(project_dir)
+    found: list[dict[str, Any]] = []
+    exts = {'.sc', '.step', '.stp'}
+    for sub in ('Design', 'Sources', 'Exports'):
+        d = root / sub
+        if not d.is_dir():
+            continue
+        for p in sorted(d.rglob('*')):
+            if p.is_file() and not p.is_symlink() and p.suffix.lower() in exts:
+                try:
+                    st = p.stat()
+                except OSError:
+                    continue
+                found.append({
+                    'name': p.name,
+                    'relative_path': p.relative_to(root).as_posix(),
+                    'category': sub,
+                    'ext': p.suffix.lower(),
+                    'size': st.st_size,
+                    'primary': p.suffix.lower() == '.sc' and sub == 'Design',
+                })
+    # Prioritize Design/*.sc first
+    found.sort(key=lambda r: (0 if r['primary'] else 1 if r['ext'] == '.sc' else 2, r['relative_path']))
+    return found
+
+
+def doctor(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Check SolidCraft installation, version, live MCP control port, and built-in AI skills."""
+    cfg = cfg if cfg is not None else core.config()
+    info = find_solidcraft(cfg)
+    control_port = int(cfg.get('solidcraft_control_port', 27878))
+    result = {
+        **info,
+        'app_available': bool(info.get('app_path')),
+        'version': get_version(info.get('cli_path')),
+        'live_control': {
+            'port': control_port,
+            'listening': probe_live_control(control_port),
+        },
+        'skills': [],
+        'gpu_tier': None,
+    }
     if info['cli_path']:
         try:
             r = subprocess.run([info['cli_path'], 'skill'], capture_output=True, text=True, timeout=15)

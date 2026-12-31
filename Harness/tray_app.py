@@ -150,6 +150,7 @@ ERROR_ALREADY_EXISTS = 183
 ID_OPEN_UI = 1001
 ID_LAUNCH_CREALITY = 1002
 ID_OPEN_FLUIDD = 1003
+ID_LAUNCH_SOLIDCRAFT = 1004
 ID_STATUS_LINE = 1010
 ID_RESTART_SERVER = 1011
 ID_TOGGLE_SERVER = 1012
@@ -1132,6 +1133,17 @@ class PrintLabTrayApp:
                 self._update_tray_icon("Creality Print 起動失敗", str(exc), NIIF_WARNING)
         threading.Thread(target=_worker, daemon=True).start()
 
+    def _launch_solidcraft(self) -> None:
+        def _worker():
+            try:
+                from printlab import solidcraft_bridge
+                res = solidcraft_bridge.launch_solidcraft(None, enable_control=True)
+                log_tray(f"Launched SolidCraft: {res.get('app')}")
+            except Exception as exc:
+                log_tray(f"Launch SolidCraft failed: {exc}")
+                self._update_tray_icon("SolidCraft 起動失敗", str(exc), NIIF_WARNING)
+        threading.Thread(target=_worker, daemon=True).start()
+
     def _open_fluidd(self) -> None:
         cfg = read_config()
         host = (cfg.get("creality_hi_host") or "").strip()
@@ -1180,6 +1192,7 @@ class PrintLabTrayApp:
         items.extend([
             {"id": ID_OPEN_UI, "text": f"PrintLab Web UI を開く (:{self.port})", "bold": True},
             {"id": ID_LAUNCH_CREALITY, "text": "Creality Print 8.0 を起動"},
+            {"id": ID_LAUNCH_SOLIDCRAFT, "text": "SolidCraft を起動 (CAD / MCP)"},
             {
                 "id": ID_OPEN_FLUIDD,
                 "text": f"Fluidd を開く ({lan_host}:4408)" if lan_host else "Fluidd（LAN IP 未設定）",
@@ -1211,6 +1224,8 @@ class PrintLabTrayApp:
             self._open_webui()
         elif cmd_id == ID_LAUNCH_CREALITY:
             self._launch_creality_print()
+        elif cmd_id == ID_LAUNCH_SOLIDCRAFT:
+            self._launch_solidcraft()
         elif cmd_id == ID_OPEN_FLUIDD:
             self._open_fluidd()
         elif cmd_id == ID_RESTART_SERVER:

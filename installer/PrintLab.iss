@@ -7,7 +7,7 @@
 ;   - Preserves user data (Project/, Runtime/config.json, Library/, Context/) across upgrades/updates
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.2.0"
+  #define MyAppVersion "1.2.1"
 #endif
 
 #define MyAppName "PrintLab Studio"

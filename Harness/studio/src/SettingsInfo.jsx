@@ -12,7 +12,7 @@ const credits = [
 ].map(([name, license]) => ({name, license}));
 
 export function useSettingsInfo(open) {
-  const [info, setInfo] = useState({version:'1.2.0', edition:'Creality & SolidCraft Edition'});
+  const [info, setInfo] = useState({version:'1.2.1', edition:'Creality & SolidCraft Edition'});
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
@@ -108,6 +108,7 @@ export function Connection({nativeUrl}) {
   const [modelInput, setModelInput] = useState('Creality Hi');
   const [saving, setSaving] = useState(false);
   const [launching, setLaunching] = useState(false);
+  const [scLaunching, setScLaunching] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
 
@@ -145,6 +146,20 @@ export function Connection({nativeUrl}) {
       setError(e.message || tr("请求失败 ({0})", 'open'));
     } finally {
       setLaunching(false);
+    }
+  }
+
+  async function launchSolidCraft() {
+    setScLaunching(true);
+    setError('');
+    setFeedback('');
+    try {
+      await post('/api/solidcraft/open', {launch_only: true, enable_control: true});
+      setFeedback(tr("已启动 SolidCraft（MCP 27878 就绪）"));
+    } catch (e) {
+      setError(e.message || tr("请求失败 ({0})", 'solidcraft'));
+    } finally {
+      setScLaunching(false);
     }
   }
 
@@ -256,6 +271,39 @@ export function Connection({nativeUrl}) {
           <RefreshCw size={13}/> {tr("重新检查")}
         </button>
       </div>
+    </section>
+
+    <section className="info-card connection" aria-live="polite">
+      <strong>
+        SolidCraft CAD{' '}
+        {creality?.solidcraft?.available && (
+          <span className="connected">{creality.solidcraft?.live_control?.listening ? tr("已连接") : tr("已就绪")}</span>
+        )}
+      </strong>
+      {!creality ? <p>{tr("正在检查本地工具…")}</p> : (
+        <>
+          <p>
+            {creality.solidcraft?.version || (creality.solidcraft?.available ? 'solidcraft-cli' : tr("未检测"))} ·{' '}
+            {creality.solidcraft?.live_control?.listening
+              ? tr("SolidCraft 实时连接：运行中（ポート {0}）", creality.solidcraft.live_control.port)
+              : tr("SolidCraft 实时连接：未启动（ポート {0}）", creality.solidcraft?.live_control?.port ?? 27878)}
+          </p>
+          <div className="info-actions">
+            {creality.solidcraft?.app_available ? (
+              <button type="button" disabled={scLaunching} onClick={launchSolidCraft}>
+                <ExternalLink size={14}/> {scLaunching ? tr("正在启动 SolidCraft…") : tr("启动 SolidCraft")}
+              </button>
+            ) : (
+              <a href="https://github.com/tangency-labs/solidcraft" target="_blank" rel="noreferrer">
+                {tr("下载 SolidCraft ↗")}
+              </a>
+            )}
+            <button type="button" onClick={() => retry(n => n + 1)}>
+              <RefreshCw size={13}/> {tr("重新检查")}
+            </button>
+          </div>
+        </>
+      )}
     </section>
 
     {isCrealityBackend ? (
