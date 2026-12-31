@@ -66,6 +66,77 @@ def _current():
     return raw, model
 
 
+@router.get('/creality-plate/{pid}/{digest}.{suffix}')
+def creality_plate(pid: str, digest: str, suffix: Literal['glb', 'png'], request: Request):
+    _origin(request)
+    from . import core, creality_hi
+    cfg = core.config()
+    host = cfg.get('creality_hi_host')
+    color_hex = None
+    if host:
+        try:
+            lan = creality_hi.probe_lan(
+                host,
+                fluidd_port=int(cfg.get('creality_hi_fluidd_port', 4408)),
+                moonraker_port=int(cfg.get('creality_hi_moonraker_port', 7125)),
+                ws_port=int(cfg.get('creality_hi_ws_port', 9999)),
+                timeout=2.0,
+            )
+            raw = lan.get('printer') or {}
+            color_hex = raw.get('filament_color')
+        except Exception:
+            pass
+    project_root = core.ROOT / 'Project'
+    target_info = None
+    for path in sorted(project_root.glob(f'{pid}-*/Print/CrealityHi/*.3mf')):
+        try:
+            info = creality_hi._index_project_plate(path)
+        except OSError:
+            continue
+        if info['digest'] == digest:
+            target_info = info
+            break
+    if not target_info:
+        raise HTTPException(404, 'Plate not found')
+    try:
+        if suffix == 'glb':
+            data = creality_hi.build_bed_glb(target_info['path'], color_hex or target_info.get('color'))
+            return Response(data, media_type='model/gltf-binary')
+        layout_png = target_info.get('layout_png')
+        if not layout_png or not layout_png.is_file():
+            raise HTTPException(404, 'Preview not found')
+        return Response(layout_png.read_bytes(), media_type='image/png')
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503, 'Creality Hi plate preview unavailable') from None
+
+
+@router.get('/creality-fallback.glb')
+def creality_fallback_glb(request: Request):
+    _origin(request)
+    from . import core, creality_hi
+    cfg = core.config()
+    host = cfg.get('creality_hi_host')
+    if not host:
+        raise HTTPException(404, 'Creality Hi host not configured')
+    try:
+        lan = creality_hi.probe_lan(
+            host,
+            fluidd_port=int(cfg.get('creality_hi_fluidd_port', 4408)),
+            moonraker_port=int(cfg.get('creality_hi_moonraker_port', 7125)),
+            ws_port=int(cfg.get('creality_hi_ws_port', 9999)),
+            timeout=2.5,
+        )
+        raw = lan.get('printer') or {}
+        eo = raw.get('exclude_objects') or []
+        height = float(raw.get('object_height_mm') or 10.0)
+        data = creality_hi.build_exclude_object_glb(eo, height, raw.get('filament_color'))
+        return Response(data, media_type='model/gltf-binary')
+    except Exception:
+        raise HTTPException(503, 'External print geometry unavailable') from None
+
+
 @router.get('/plate/{pid}/{jid}/{digest}.{suffix}')
 def plate(pid: str, jid: str, digest: str, suffix: Literal['glb', 'png'], request: Request):
     _origin(request)

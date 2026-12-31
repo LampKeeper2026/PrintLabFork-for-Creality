@@ -5,16 +5,37 @@ PrintLab-authored code and documentation are provided under the PolyForm
 Noncommercial License 1.0.0 in LICENSE.md. Redistributions must include the
 license terms (or their URL) and both Required Notice lines above.
 
+Creality & SolidCraft Edition fork modifications (all-Creality printer support,
+Japanese localization, Windows system-tray resident app, Windows installer, and
+GitHub Release auto-updater):
+  Copyright (c) 2026 LampKeeper2026
+  https://github.com/LampKeeper2026/PrintLab
+  Provided under the same PolyForm Noncommercial License 1.0.0 terms.
+  Commercial use or commercial redistribution requires separate permission from
+  the upstream copyright holder (AFangTeam / Eric).
+
 Third-party packages and programs are downloaded independently from their
-original authors. They retain their respective licenses and notices.
+original authors or installed separately by the user. They retain their
+respective licenses and notices. No proprietary binaries or manufacturer
+printer profile JSON files are bundled in this repository or installer.
 
 Acknowledgments:
+- SolidCraft: https://github.com/tangency-labs/solidcraft
+  Parametric CAD engine and CLI snapshot rendering; Apache-2.0 / MIT license.
+- Creality Print: https://github.com/CrealityOfficial/CrealityPrint
+  External slicer launched manually by the user (never bundled); AGPL-3.0 license.
 - Text-to-CAD: https://github.com/earthtojake/text-to-cad
   CAD modeling and viewing tools; MIT license.
 - Bambuddy: https://github.com/maziggy/bambuddy
-  Printer status, filament and print-record management; AGPL-3.0 license.
+  Optional legacy printer status, filament and print-record management; AGPL-3.0 license.
 - Bambu Studio: https://github.com/bambulab/BambuStudio
-  Slicing and official print submission.
+  Optional external slicing and official print submission.
+
+Trademark Disclaimer:
+"Creality", "Creality Hi", "Ender", "CR", "K1", "K2", "Sermoon", "SPARKX",
+"Creality Print", "Bambu Lab", "Bambu Studio", and "SolidCraft" are trademarks
+or registered trademarks of their respective owners. This community fork is
+unofficial and is not affiliated with, sponsored by, or endorsed by Creality,
+Bambu Lab, SolidCraft, or AFangTeam.
 
 See docs/DEPENDENCIES.md for additional projects, sources and license guidance.
-These acknowledgments do not imply endorsement by the upstream authors.

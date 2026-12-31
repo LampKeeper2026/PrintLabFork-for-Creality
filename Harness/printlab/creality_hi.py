@@ -1305,7 +1305,21 @@ def audit_3mf(
                     items = root.findall('.//m:build/m:item', NS)
                     if not items:
                         errors.append('No <item> entries in 3D/3dmodel.model <build>')
-                    bboxes: list[tuple[str, float, float, float, float, float, float]] = []
+                    sub_cache: dict[str, dict[str, ET.Element]] = {}
+
+                    def _compose_tf(outer: tuple[float, ...], inner: tuple[float, ...]) -> tuple[float, ...]:
+                        # 3MF affine transforms apply row-vector v' = v * M_inner * M_outer
+                        m1 = [inner[0:3], inner[3:6], inner[6:9], inner[9:12]]
+                        m2 = [outer[0:3], outer[3:6], outer[6:9], outer[9:12]]
+                        out: list[float] = []
+                        for r in range(3):
+                            for c in range(3):
+                                out.append(m1[r][0]*m2[0][c] + m1[r][1]*m2[1][c] + m1[r][2]*m2[2][c])
+                        for c in range(3):
+                            out.append(m1[3][0]*m2[0][c] + m1[3][1]*m2[1][c] + m1[3][2]*m2[2][c] + m2[3][c])
+                        return tuple(out)
+
+                    resolved_meshes: list[tuple[str, str, ET.Element, tuple[float, ...]]] = []
                     for item in items:
                         oid = item.attrib.get('objectid')
                         obj = objects.get(oid)
@@ -1314,8 +1328,29 @@ def audit_3mf(
                             continue
                         tf = _parse_transform(item.attrib.get('transform'))
                         mesh = obj.find('m:mesh', NS)
-                        if mesh is None:
+                        if mesh is not None:
+                            resolved_meshes.append((oid or '', obj.attrib.get('name', f'object_{oid}'), mesh, tf))
                             continue
+                        for comp in obj.findall('m:components/m:component', NS):
+                            cpath = comp.attrib.get(f'{{{NS_PROD}}}path', '').lstrip('/')
+                            coid = comp.attrib.get('objectid')
+                            ctf = _compose_tf(tf, _parse_transform(comp.attrib.get('transform')))
+                            if cpath and cpath in names:
+                                if cpath not in sub_cache:
+                                    sroot = ET.fromstring(zf.read(cpath))
+                                    sub_cache[cpath] = {o.attrib.get('id'): o for o in sroot.findall('.//m:resources/m:object', NS)}
+                                sub_obj = sub_cache[cpath].get(coid)
+                            else:
+                                sub_obj = objects.get(coid)
+                            if sub_obj is None:
+                                continue
+                            smesh = sub_obj.find('m:mesh', NS)
+                            if smesh is not None:
+                                cname = sub_obj.attrib.get('name') or obj.attrib.get('name') or f'object_{oid}_{coid}'
+                                resolved_meshes.append((f'{oid}:{coid}', cname, smesh, ctf))
+
+                    bboxes: list[tuple[str, float, float, float, float, float, float]] = []
+                    for oid, pname, mesh, tf in resolved_meshes:
                         verts = [
                             _apply_transform(
                                 (float(v.attrib['x']), float(v.attrib['y']), float(v.attrib['z'])),
@@ -1335,7 +1370,6 @@ def audit_3mf(
                         ymin, ymax = min(ys), max(ys)
                         zmin, zmax = min(zs), max(zs)
                         vol = _signed_volume_mm3(verts, tris)
-                        pname = obj.attrib.get('name', f'object_{oid}')
                         if vol <= 0:
                             errors.append(f'Part {pname} has non-positive volume')
                         if abs(zmin) > 0.05:
@@ -1542,7 +1576,7 @@ def probe_lan(
         base = f'http://{host}:{port}'
         try:
             r = httpx.get(
-                f'{base}/printer/objects/query?heater_bed&extruder&print_stats&virtual_sdcard&display_status&toolhead',
+                f'{base}/printer/objects/query?heater_bed&extruder&print_stats&virtual_sdcard&display_status&toolhead&gcode_move&exclude_object',
                 timeout=timeout,
                 trust_env=False,
                 follow_redirects=False,
@@ -1585,6 +1619,11 @@ def probe_lan(
     remaining_time = None
     position = None
     cfs_connected = None
+    object_height_mm = None
+    layer_height_mm = None
+    filament_color = None
+    filament_type = None
+    exclude_objects: list[dict[str, Any]] = []
 
     if moonraker_data:
         ext = moonraker_data.get('extruder') or {}
@@ -1592,6 +1631,8 @@ def probe_lan(
         ps = moonraker_data.get('print_stats') or {}
         vsd = moonraker_data.get('virtual_sdcard') or {}
         th = moonraker_data.get('toolhead') or {}
+        gm = moonraker_data.get('gcode_move') or {}
+        eo = moonraker_data.get('exclude_object') or {}
         temperatures['nozzle'] = ext.get('temperature')
         temperatures['nozzle_target'] = ext.get('target')
         temperatures['bed'] = bed.get('temperature')
@@ -1608,9 +1649,53 @@ def probe_lan(
         current_print = str(ps.get('filename') or '')
         if isinstance(vsd.get('progress'), (int, float)):
             progress = round(float(vsd['progress']) * 100.0, 1)
-        pos = th.get('position')
-        if isinstance(pos, list) and len(pos) >= 3:
-            position = [float(pos[0]), float(pos[1]), float(pos[2])]
+        if isinstance(vsd.get('layer'), (int, float)):
+            layer_num = int(vsd['layer'])
+        if isinstance(vsd.get('layer_count'), (int, float)):
+            total_layers = int(vsd['layer_count'])
+        info = ps.get('info')
+        if isinstance(info, dict):
+            if layer_num is None and isinstance(info.get('current_layer'), (int, float)):
+                layer_num = int(info['current_layer'])
+            if total_layers is None and isinstance(info.get('total_layer'), (int, float)):
+                total_layers = int(info['total_layer'])
+        meta = (vsd.get('cur_print_data') or {}).get('metadata') or {}
+        if isinstance(meta, dict):
+            if isinstance(meta.get('object_height'), (int, float)) and meta['object_height'] > 0:
+                object_height_mm = float(meta['object_height'])
+            if isinstance(meta.get('layer_height'), (int, float)) and meta['layer_height'] > 0:
+                layer_height_mm = float(meta['layer_height'])
+            if total_layers is None and isinstance(meta.get('layer_count'), (int, float)):
+                total_layers = int(meta['layer_count'])
+            if isinstance(meta.get('filament_type'), str) and meta['filament_type'].strip():
+                filament_type = meta['filament_type'].strip()
+            cols = meta.get('default_filament_colour')
+            if isinstance(cols, list) and cols and isinstance(cols[0], str):
+                c0 = cols[0].strip()
+                if re.fullmatch(r'#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?', c0):
+                    filament_color = c0[:7].upper()
+        duration = ps.get('print_duration')
+        if (
+            state == 'RUNNING'
+            and isinstance(duration, (int, float))
+            and duration > 30
+            and isinstance(progress, (int, float))
+            and 0.5 < progress < 100.0
+        ):
+            remaining_time = round((duration / (progress / 100.0) - duration) / 60.0, 1)
+        gpos = gm.get('gcode_position')
+        tpos = th.get('position')
+        if isinstance(gpos, list) and len(gpos) >= 3 and all(isinstance(v, (int, float)) for v in gpos[:3]):
+            position = [float(gpos[0]), float(gpos[1]), max(0.0, float(gpos[2]))]
+        elif isinstance(tpos, list) and len(tpos) >= 3 and all(isinstance(v, (int, float)) for v in tpos[:3]):
+            position = [float(tpos[0]), float(tpos[1]), max(0.0, float(tpos[2]))]
+        for obj in (eo.get('objects') or [])[:64]:
+            if isinstance(obj, dict) and obj.get('name'):
+                exclude_objects.append({
+                    'name': str(obj['name']),
+                    'center': obj.get('center'),
+                    'polygon': obj.get('polygon') if isinstance(obj.get('polygon'), list) else [],
+                })
 
     if ws_data:
         def _flt(key: str) -> float | None:
@@ -1631,10 +1716,13 @@ def probe_lan(
         current_print = current_print or str(ws_data.get('printFileName') or '')
         if progress is None:
             progress = _flt('printProgress') or _flt('dProgress')
-        layer_num = ws_data.get('layer')
-        total_layers = ws_data.get('TotalLayer')
+        if layer_num is None and ws_data.get('layer') is not None:
+            layer_num = ws_data.get('layer')
+        if total_layers is None and ws_data.get('TotalLayer') is not None:
+            total_layers = ws_data.get('TotalLayer')
         left = _flt('printLeftTime')
-        remaining_time = round(left / 60.0, 1) if left is not None else None
+        if left is not None and left > 0:
+            remaining_time = round(left / 60.0, 1)
         if 'cfsConnect' in ws_data:
             cfs_connected = bool(ws_data.get('cfsConnect'))
 
@@ -1649,6 +1737,11 @@ def probe_lan(
         'remaining_time': remaining_time,
         'layer_num': layer_num,
         'total_layers': total_layers,
+        'object_height_mm': object_height_mm,
+        'layer_height_mm': layer_height_mm,
+        'filament_color': filament_color,
+        'filament_type': filament_type,
+        'exclude_objects': exclude_objects,
         'temperatures': temperatures,
         'nozzles': [{'nozzle_diameter': 0.4, 'nozzle_type': 'hardened_steel'}],
         'kinematics': 'bed_y',
@@ -1750,6 +1843,524 @@ def init_device_card(
     }
 
 
+CREALITY_MODEL_CODES: dict[str, str] = {
+    'F018': 'Creality Hi',
+    'F001': 'Creality K1',
+    'F002': 'Creality K1 Max',
+    'F005': 'Creality K1C',
+    'F008': 'Creality K2 Plus',
+    'F012': 'Creality Ender-3 V3',
+    'F013': 'Creality Ender-3 V3 Plus',
+}
+
+# Minimal factual hardware specs fallback when Creality Print is not installed locally.
+# No manufacturer JSON profile files are bundled in PrintLab.
+_FALLBACK_CREALITY_SPECS: dict[str, tuple[float, float, float, str]] = {
+    'Creality Hi': (260, 260, 300, 'bed_y'),
+    'Creality K1': (220, 220, 250, 'corexy'),
+    'Creality K1C': (220, 220, 250, 'corexy'),
+    'Creality K1 SE': (220, 220, 250, 'corexy'),
+    'Creality K1 Max': (300, 300, 300, 'corexy'),
+    'Creality K2': (260, 260, 260, 'corexy'),
+    'Creality K2 SE': (220, 215, 245, 'corexy'),
+    'Creality K2 Pro': (300, 300, 300, 'corexy'),
+    'Creality K2 Plus': (350, 350, 350, 'corexy'),
+    'Creality Ender-3 V3': (220, 220, 250, 'bed_y'),
+    'Creality Ender-3 V3 SE': (220, 220, 250, 'bed_y'),
+    'Creality Ender-3 V3 KE': (220, 220, 240, 'bed_y'),
+    'Creality Ender-3 V3 Plus': (300, 300, 330, 'bed_y'),
+    'Creality Ender-3 V3 Mega': (420, 420, 420, 'bed_y'),
+    'Creality Ender-3 V4': (220, 220, 235, 'bed_y'),
+    'Creality Ender-3 S1': (220, 220, 270, 'bed_y'),
+    'Creality Ender-3 S1 Pro': (220, 220, 270, 'bed_y'),
+    'Creality Ender-3 S1 Plus': (300, 300, 300, 'bed_y'),
+    'Creality Ender-3 V2': (220, 220, 250, 'bed_y'),
+    'Creality Ender-5 S1': (220, 220, 300, 'corexy'),
+    'Creality Ender-5 Plus': (350, 350, 400, 'corexy'),
+    'Creality Ender-5 Max': (400, 400, 400, 'corexy'),
+    'Creality CR-10 SE': (220, 220, 265, 'bed_y'),
+    'Creality CR-10 Smart Pro': (300, 300, 400, 'bed_y'),
+    'Creality CR-M4': (450, 450, 470, 'bed_y'),
+    'Creality Sermoon D3': (300, 250, 300, 'corexy'),
+    'Creality Sermoon D3 Pro': (290, 220, 300, 'corexy'),
+    'Creality Sermoon M300': (300, 300, 200, 'corexy'),
+}
+
+
+def classify_creality_kinematics(model_name: str) -> str:
+    """Classify a Creality printer model into bed_y, corexy, or belt."""
+    s = str(model_name or '').upper()
+    if 'CR-30' in s or 'PRINTMILL' in s:
+        return 'belt'
+    if any(k in s for k in ('K1', 'K2', 'K3', 'SERMOON', 'ENDER-5', 'GS-', 'Z2', 'MBOX')):
+        return 'corexy'
+    return 'bed_y'
+
+
+def _area_dims(area_list: list[str]) -> tuple[float, float] | None:
+    pts: list[tuple[float, float]] = []
+    for p in area_list:
+        parts = re.split(r'[xX,]', str(p).strip())
+        if len(parts) == 2:
+            try:
+                pts.append((float(parts[0]), float(parts[1])))
+            except ValueError:
+                return None
+    if len(pts) < 3:
+        return None
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    w = max(xs) - min(xs)
+    d = max(ys) - min(ys)
+    return (w, d) if (w > 10 and d > 10) else None
+
+
+def list_creality_models(cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Dynamically enumerate all Creality printer models from local Creality Print installation (with factual fallback)."""
+    cfg = cfg if cfg is not None else core.config()
+    install = find_creality_print_install(cfg)
+    mdir = Path(install['creality_profiles_dir']) / 'machine' if install.get('creality_profiles_dir') else None
+    found: dict[str, dict[str, Any]] = {}
+    if mdir and mdir.is_dir():
+        for p in sorted(mdir.glob('*.json')):
+            try:
+                d = json.loads(p.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(d, dict) or d.get('instantiation') != 'true':
+                continue
+            name = str(d.get('printer_model') or '').strip()
+            if not name:
+                continue
+            area = normalize_printable_area(d.get('printable_area'))
+            dims = _area_dims(area)
+            raw_h = d.get('printable_height')
+            try:
+                h_mm = float(raw_h) if raw_h is not None else None
+            except (TypeError, ValueError):
+                h_mm = None
+            raw_noz = d.get('nozzle_diameter')
+            nozzles = set()
+            for v in (raw_noz if isinstance(raw_noz, list) else [raw_noz]):
+                if v is not None:
+                    try:
+                        nozzles.add(round(float(v), 2))
+                    except (TypeError, ValueError):
+                        pass
+            entry = found.get(name)
+            if entry is None:
+                kin = classify_creality_kinematics(name)
+                entry = {
+                    'model': name,
+                    'kinematics': kin,
+                    'printable_area': area,
+                    'width_mm': round(dims[0], 1) if dims else 220.0,
+                    'depth_mm': round(dims[1], 1) if dims else 220.0,
+                    'height_mm': round(h_mm, 1) if h_mm else 250.0,
+                    'nozzles_mm': sorted(nozzles) or [0.4],
+                    'source': 'creality_print',
+                }
+                found[name] = entry
+            else:
+                entry['nozzles_mm'] = sorted(set(entry['nozzles_mm']) | nozzles)
+    if not found:
+        for name, (w, d, h, kin) in _FALLBACK_CREALITY_SPECS.items():
+            found[name] = {
+                'model': name,
+                'kinematics': kin,
+                'printable_area': ['0x0', f'{int(w)}x0', f'{int(w)}x{int(d)}', f'0x{int(d)}'],
+                'width_mm': float(w),
+                'depth_mm': float(d),
+                'height_mm': float(h),
+                'nozzles_mm': [0.4],
+                'source': 'builtin_spec',
+            }
+    return sorted(found.values(), key=lambda x: (0 if x['model'] == 'Creality Hi' else 1, x['model']))
+
+
+def spec_for_model(model_name: str | None = None, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Return hardware specification dict for any Creality model (defaults to Creality Hi)."""
+    cfg = cfg if cfg is not None else core.config()
+    want = str(model_name or cfg.get('creality_printer_model') or 'Creality Hi').strip()
+    want_l = want.lower()
+    for row in list_creality_models(cfg):
+        if row['model'].lower() == want_l:
+            return {
+                'model': row['model'],
+                'printable_area': row['printable_area'],
+                'printable_height': row['height_mm'],
+                'bed_center_mm': [round(row['width_mm'] / 2.0, 2), round(row['depth_mm'] / 2.0, 2)],
+                'default_nozzle_mm': 0.4 if 0.4 in row['nozzles_mm'] else row['nozzles_mm'][0],
+                'supported_nozzles_mm': row['nozzles_mm'],
+                'default_bed_type': DEFAULT_BED_TYPE,
+                'supported_bed_types': list(SUPPORTED_BED_TYPES),
+                'gcode_flavor': 'klipper',
+                'kinematics': row['kinematics'],
+                'lan_ports': CREALITY_HI_SPEC['lan_ports'],
+            }
+    # Check fallback map
+    for name, (w, d, h, kin) in _FALLBACK_CREALITY_SPECS.items():
+        if name.lower() == want_l:
+            return {
+                **CREALITY_HI_SPEC,
+                'model': name,
+                'printable_area': ['0x0', f'{int(w)}x0', f'{int(w)}x{int(d)}', f'0x{int(d)}'],
+                'printable_height': float(h),
+                'bed_center_mm': [w / 2.0, d / 2.0],
+                'kinematics': kin,
+            }
+    return dict(CREALITY_HI_SPEC)
+
+
+def detect_creality_print_devices(cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Read Creality Print's local deviceInfo.json for LAN printer IP hints (sanitized, no tokens/MAC)."""
+    appdata = find_creality_appdata(cfg)
+    root = appdata.get('version_dir') or appdata.get('appdata_root')
+    if not root:
+        return []
+    info_path = Path(root) / 'deviceInfo.json'
+    if not info_path.is_file():
+        return []
+    try:
+        raw = json.loads(info_path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    devices: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def _walk(node: Any) -> None:
+        if isinstance(node, list):
+            for item in node:
+                _walk(item)
+            return
+        if not isinstance(node, dict):
+            return
+        ip_raw = node.get('address') or node.get('ip') or node.get('devIp') or node.get('host')
+        if isinstance(ip_raw, str) and ip_raw.strip():
+            try:
+                ip = _validate_host(ip_raw.strip())
+            except core.WorkflowError:
+                ip = ''
+            if ip and ip not in seen:
+                seen.add(ip)
+                model_raw = str(node.get('model') or node.get('deviceType') or node.get('printer_model') or '').strip()
+                name_raw = str(node.get('name') or node.get('deviceName') or '').strip()
+                mapped = CREALITY_MODEL_CODES.get(model_raw.upper())
+                if mapped:
+                    label = mapped
+                elif model_raw.upper() in {'HI', 'CREALITY HI'} or 'HI' in name_raw.upper():
+                    label = 'Creality Hi'
+                elif name_raw:
+                    label = name_raw
+                elif model_raw:
+                    label = model_raw if model_raw.lower().startswith('creality') else f'Creality {model_raw}'
+                else:
+                    label = 'Creality Printer'
+                devices.append({
+                    'ip': ip,
+                    'model': label,
+                    'model_code': model_raw or None,
+                    'name': name_raw or label,
+                })
+        for val in node.values():
+            if isinstance(val, (dict, list)):
+                _walk(val)
+
+    _walk(raw)
+    return devices
+
+
+def launch_creality_print(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Launch Creality Print desktop app without starting any print."""
+    install = find_creality_print_install(cfg)
+    exe = install.get('exe_path')
+    if not exe or not Path(exe).is_file():
+        raise core.WorkflowError('Creality Print executable was not found on this machine')
+    subprocess.Popen([exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return {
+        'opened': True,
+        'executed_print': False,
+        'slicer': exe,
+        'version_label': install.get('version_label') or 'Creality Print',
+        'note': 'Creality Print を起動しました（自動印刷は実行されません）。',
+    }
+
+
+_PLATE_INDEX_CACHE: dict[str, tuple[int, int, dict[str, Any]]] = {}
+_BED_GLB_CACHE: dict[tuple[str, int, int, str], bytes] = {}
+
+
+def _norm_part_token(name: str) -> str:
+    s = str(name or '').upper()
+    s = re.sub(r'_ID_\d+_COPY_\d+$', '', s)
+    s = re.sub(r'[^A-Z0-9]+', '_', s).strip('_')
+    return s
+
+
+def _index_project_plate(path: Path) -> dict[str, Any]:
+    st = path.stat()
+    key = str(path.resolve())
+    cached = _PLATE_INDEX_CACHE.get(key)
+    if cached and cached[0] == int(st.st_mtime_ns) and cached[1] == int(st.st_size):
+        return cached[2]
+    parts: set[str] = set()
+    color = None
+    max_z = None
+    try:
+        with zipfile.ZipFile(path, 'r') as zf:
+            if '3D/3dmodel.model' in zf.namelist():
+                root = ET.fromstring(zf.read('3D/3dmodel.model'))
+                for obj in root.findall('.//m:resources/m:object', NS):
+                    oname = obj.attrib.get('name', '')
+                    tok = _norm_part_token(oname)
+                    if tok:
+                        parts.add(tok)
+            if 'Metadata/project_settings.config' in zf.namelist():
+                settings = json.loads(zf.read('Metadata/project_settings.config').decode('utf-8'))
+                if isinstance(settings, dict):
+                    fc = _first_scalar(settings.get('filament_colour'), '')
+                    if isinstance(fc, str) and re.fullmatch(r'#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?', fc.strip()):
+                        color = fc.strip()[:7].upper()
+    except (zipfile.BadZipFile, OSError, ValueError, ET.ParseError):
+        pass
+    pdir = path.parents[2]
+    pid = pdir.name.split('-', 1)[0]
+    meta = core.read_json(pdir / 'project.json', {})
+    digest = hashlib.sha256(f'{key}:{st.st_size}:{st.st_mtime_ns}'.encode('utf-8')).hexdigest()[:16]
+    layout_png = None
+    for cand in (path.parent / f'{path.stem}.layout.png', path.parent / f'{path.stem}.png'):
+        if cand.is_file():
+            layout_png = cand
+            break
+    info = {
+        'pid': pid,
+        'project_name': meta.get('name') or pid,
+        'revision': meta.get('current_revision') or 'v001',
+        'path': path,
+        'name': path.name,
+        'stem': path.stem,
+        'digest': digest,
+        'parts': parts,
+        'color': color,
+        'max_z': max_z,
+        'layout_png': layout_png,
+    }
+    _PLATE_INDEX_CACHE[key] = (int(st.st_mtime_ns), int(st.st_size), info)
+    return info
+
+
+def match_live_plate(raw: dict[str, Any]) -> dict[str, Any] | None:
+    """Match a live Creality Hi Moonraker job to a PrintLab audited .3mf plate (exact exclude_object names or filename)."""
+    project_root = core.ROOT / 'Project'
+    if not project_root.is_dir():
+        return None
+    eo_tokens = {_norm_part_token(o.get('name', '')) for o in (raw.get('exclude_objects') or []) if isinstance(o, dict)}
+    eo_tokens.discard('')
+    fname_tok = _norm_part_token(re.sub(r'\.gcode$', '', str(raw.get('current_print') or ''), flags=re.I))
+
+    candidates: list[tuple[int, dict[str, Any]]] = []
+    for path in sorted(project_root.glob('P*-*/Print/CrealityHi/*.3mf')):
+        try:
+            info = _index_project_plate(path)
+        except OSError:
+            continue
+        score = 0
+        if eo_tokens and info['parts']:
+            overlap = len(eo_tokens & info['parts'])
+            if overlap:
+                score = overlap * 100 + (50 if eo_tokens == info['parts'] else 0)
+        if score == 0 and fname_tok and info['parts']:
+            for pt in info['parts']:
+                if len(pt) >= 6 and (pt in fname_tok or fname_tok in pt):
+                    score = max(score, 40)
+        if score == 0 and fname_tok:
+            stem_tok = _norm_part_token(info['stem'])
+            if len(stem_tok) >= 8 and (stem_tok in fname_tok or any(tok in fname_tok for tok in stem_tok.split('_') if len(tok) >= 6)):
+                hits = sum(1 for tok in stem_tok.split('_') if len(tok) >= 5 and tok in fname_tok)
+                if hits >= 2:
+                    score = hits * 15
+        if score > 0:
+            candidates.append((score, info))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda pair: pair[0], reverse=True)
+    return candidates[0][1]
+
+
+def build_bed_glb(path: Path, color_hex: str | None = None) -> bytes:
+    """Convert a Creality Hi .3mf plate into a Y-up meter-scale GLB preserving exact (0..260, 0..260) bed coordinates."""
+    import numpy as np
+    import trimesh
+
+    st = path.stat()
+    col = (color_hex or '#FF7A00').strip().upper()
+    if not re.fullmatch(r'#[0-9A-F]{6}', col):
+        col = '#FF7A00'
+    key = (str(path.resolve()), int(st.st_mtime_ns), int(st.st_size), col)
+    cached = _BED_GLB_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    scene = trimesh.load(str(path), force='scene', process=False)
+    meshes: list[trimesh.Trimesh] = []
+    if isinstance(scene, trimesh.Scene):
+        for node_name in scene.graph.nodes_geometry:
+            tf, geom_name = scene.graph[node_name]
+            geom = scene.geometry.get(geom_name)
+            if geom is None or len(geom.faces) == 0:
+                continue
+            m = geom.copy()
+            m.apply_transform(tf)
+            meshes.append(m)
+    elif isinstance(scene, trimesh.Trimesh):
+        meshes.append(scene)
+    if not meshes:
+        raise core.WorkflowError('No mesh geometry found in .3mf plate')
+
+    combined = trimesh.util.concatenate(meshes) if len(meshes) > 1 else meshes[0].copy()
+    combined.apply_scale(0.001)
+    combined.units = 'm'
+    # Match PrintLab PrinterCabin.jsx Y-up convention: (x, y, z) -> (x, z, -y)
+    combined.apply_transform(trimesh.transformations.rotation_matrix(-math.pi / 2.0, [1, 0, 0]))
+    r, g, b = int(col[1:3], 16), int(col[3:5], 16), int(col[5:7], 16)
+    rgba = np.array([r, g, b, 255], dtype=np.uint8)
+    combined.visual = trimesh.visual.ColorVisuals(mesh=combined, face_colors=np.tile(rgba, (len(combined.faces), 1)))
+    glb = combined.export(file_type='glb')
+    if len(_BED_GLB_CACHE) > 8:
+        _BED_GLB_CACHE.clear()
+    _BED_GLB_CACHE[key] = glb
+    return glb
+
+
+def build_exclude_object_glb(exclude_objects: list[dict[str, Any]], height_mm: float, color_hex: str | None = None) -> bytes:
+    """Fallback GLB for unmatched external prints: extrude Moonraker exclude_object footprints to object_height_mm."""
+    import numpy as np
+    import trimesh
+    from shapely.geometry import Polygon
+
+    h = max(1.0, min(300.0, float(height_mm or 10.0)))
+    col = (color_hex or '#FF7A00').strip().upper()
+    if not re.fullmatch(r'#[0-9A-F]{6}', col):
+        col = '#FF7A00'
+    meshes: list[trimesh.Trimesh] = []
+    for obj in exclude_objects or []:
+        poly_pts = obj.get('polygon') if isinstance(obj, dict) else None
+        if not isinstance(poly_pts, list) or len(poly_pts) < 3:
+            continue
+        try:
+            pts = [(float(p[0]), float(p[1])) for p in poly_pts if len(p) >= 2]
+            poly = Polygon(pts)
+            if not poly.is_valid:
+                poly = poly.buffer(0)
+            if poly.is_empty or poly.area < 1.0:
+                continue
+            ext = trimesh.creation.extrude_polygon(poly, height=h)
+            meshes.append(ext)
+        except Exception:
+            continue
+    if not meshes:
+        raise core.WorkflowError('No valid exclude_object polygons available')
+    combined = trimesh.util.concatenate(meshes) if len(meshes) > 1 else meshes[0].copy()
+    combined.apply_scale(0.001)
+    combined.units = 'm'
+    combined.apply_transform(trimesh.transformations.rotation_matrix(-math.pi / 2.0, [1, 0, 0]))
+    r, g, b = int(col[1:3], 16), int(col[3:5], 16), int(col[5:7], 16)
+    rgba = np.array([r, g, b, 255], dtype=np.uint8)
+    combined.visual = trimesh.visual.ColorVisuals(mesh=combined, face_colors=np.tile(rgba, (len(combined.faces), 1)))
+    return combined.export(file_type='glb')
+
+
+def _build_creality_live_job(raw: dict[str, Any]) -> dict[str, Any] | None:
+    return None
+
+
+_PLATE_AUDIT_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
+
+
+def _read_3mf_summary(path: Path) -> dict[str, Any]:
+    meta: dict[str, Any] = {}
+    try:
+        with zipfile.ZipFile(path, 'r') as zf:
+            if 'Metadata/project_settings.config' in zf.namelist():
+                settings = json.loads(zf.read('Metadata/project_settings.config').decode('utf-8'))
+                if isinstance(settings, dict):
+                    meta['filament'] = _first_scalar(settings.get('filament_settings_id'), '')
+                    meta['filament_type'] = _first_scalar(settings.get('filament_type'), '')
+                    meta['filament_colour'] = _first_scalar(settings.get('filament_colour'), '')
+                    meta['bed_type'] = _first_scalar(settings.get('curr_bed_type'), DEFAULT_BED_TYPE)
+                    meta['layer_height'] = _first_scalar(settings.get('layer_height'), '')
+                    meta['infill'] = _first_scalar(settings.get('sparse_infill_density'), '')
+                    meta['enable_support'] = str(_first_scalar(settings.get('enable_support'), '0')) == '1'
+                    meta['printer_model'] = _first_scalar(settings.get('printer_model'), 'Creality Hi')
+    except (zipfile.BadZipFile, OSError, ValueError):
+        pass
+    return meta
+
+
+def list_project_plates(project_dir: Path) -> list[dict[str, Any]]:
+    """List Creality Hi .3mf plates under Project/<pid>/Print/CrealityHi with cached audit summaries."""
+    plate_dir = Path(project_dir) / 'Print' / 'CrealityHi'
+    if not plate_dir.is_dir():
+        return []
+    pngs = sorted(plate_dir.glob('*.png'))
+    plates: list[dict[str, Any]] = []
+    for path in sorted(plate_dir.glob('*.3mf')):
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        cache_key = (str(path.resolve()), int(st.st_mtime_ns), int(st.st_size))
+        cached = _PLATE_AUDIT_CACHE.get(cache_key)
+        if cached is None:
+            audit_res = audit_3mf(path)
+            meta = _read_3mf_summary(path)
+            cached = {'audit': audit_res, 'meta': meta}
+            _PLATE_AUDIT_CACHE[cache_key] = cached
+        audit_res = cached['audit']
+        meta = cached['meta']
+        # Match preview image: <stem>.layout.png or plate<num>_layout.png
+        preview_rel = None
+        direct_candidates = [
+            plate_dir / f'{path.stem}.layout.png',
+            plate_dir / f'{path.stem}.png',
+        ]
+        m = re.match(r'^(\d+)[_-]', path.stem)
+        if m:
+            num = m.group(1)
+            direct_candidates.extend([
+                plate_dir / f'plate{num}_layout.png',
+                plate_dir / f'plate{int(num)}_layout.png',
+                plate_dir / f'Plate{num}_layout.png',
+            ])
+        for cand in direct_candidates:
+            if cand.is_file():
+                preview_rel = cand.relative_to(project_dir).as_posix()
+                break
+        if preview_rel is None and m:
+            token = m.group(1)
+            for p in pngs:
+                if f'plate{token}' in p.stem.lower() or p.stem.lower().startswith(token + '_'):
+                    preview_rel = p.relative_to(project_dir).as_posix()
+                    break
+        plates.append({
+            'name': path.name,
+            'stem': path.stem,
+            'relative_path': path.relative_to(project_dir).as_posix(),
+            'size': st.st_size,
+            'updated_at': dt.datetime.fromtimestamp(st.st_mtime, dt.timezone.utc).isoformat(),
+            'preview_relative_path': preview_rel,
+            'ok': bool(audit_res.get('ok')),
+            'total_errors': int(audit_res.get('total_errors', 0)),
+            'total_warnings': int(audit_res.get('total_warnings', 0)),
+            'errors': list(audit_res.get('errors') or []),
+            'warnings': list(audit_res.get('warnings') or []),
+            'part_count': len(audit_res.get('parts') or []),
+            'parts': [p.get('name', '') for p in (audit_res.get('parts') or [])],
+            **meta,
+        })
+    return plates
+
+
 def open_in_creality_print(path: Path, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     """Open an audited .3mf in Creality Print for human review and manual printing (never auto-prints)."""
     target = Path(path).resolve()
@@ -1767,6 +2378,7 @@ def open_in_creality_print(path: Path, cfg: dict[str, Any] | None = None) -> dic
         'opened': True,
         'executed_print': False,
         'slicer': exe,
+        'version_label': install.get('version_label') or 'Creality Print',
         'path': str(target),
         'audit': audit_res,
         'note': 'Opened in Creality Print for visual inspection and manual slicing/sending; no print was started.',
@@ -1779,6 +2391,7 @@ def doctor(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     install = find_creality_print_install(cfg)
     appdata = find_creality_appdata(cfg)
     filaments = list_user_filaments(cfg)
+    detected_devices = detect_creality_print_devices(cfg)
     orca = shutil.which('orca-slicer') or shutil.which('orca-slicer.exe')
     if not orca and sys.platform == 'win32':
         cand = Path(os.environ.get('ProgramFiles', 'C:/Program Files')) / 'OrcaSlicer/orca-slicer.exe'
@@ -1787,6 +2400,9 @@ def doctor(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     from . import solidcraft_bridge
     sc = solidcraft_bridge.doctor(cfg)
     host = cfg.get('creality_hi_host')
+    selected_model = str(cfg.get('creality_printer_model') or 'Creality Hi').strip()
+    active_spec = spec_for_model(selected_model, cfg)
+    all_models = list_creality_models(cfg)
     lan = probe_lan(
         host,
         fluidd_port=int(cfg.get('creality_hi_fluidd_port', 4408)),
@@ -1794,7 +2410,13 @@ def doctor(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         ws_port=int(cfg.get('creality_hi_ws_port', 9999)),
     ) if host else {'state': 'unconfigured', 'message': 'creality_hi_host 未設定（Creality Print 手動受け渡しモード）'}
     return {
-        'printer_spec': CREALITY_HI_SPEC,
+        'printer_backend': cfg.get('printer_backend'),
+        'configured_host': host or '',
+        'selected_model': selected_model,
+        'detected_devices': detected_devices,
+        'printer_spec': active_spec,
+        'creality_models': all_models,
+        'creality_model_count': len(all_models),
         'creality_print': install,
         'creality_appdata': {k: v for k, v in appdata.items() if k != 'user_dirs'},
         'user_filament_count': len(filaments),

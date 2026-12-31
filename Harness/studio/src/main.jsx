@@ -28,6 +28,8 @@ import {
   FolderOpen,
   Package,
   ShoppingBag,
+  ExternalLink,
+  CheckCircle2,
 } from 'lucide-react';
 const ColorStudio = lazy(() => import('./ColorStudio'));
 const ModelViewer = lazy(() => import('./ModelViewer'));
@@ -40,7 +42,7 @@ import { useMonitor } from './useMonitor';
 import { PreparedCard, SenderSetup } from './Prepared';
 import DeleteProject from './DeleteProject';
 import IdeaModal, { pendingIdea } from './IdeaModal';
-import { TagEditor, Stock, Projects, StarButton, Plates, Catalogue, VersionPrints } from './StudioViews';
+import { TagEditor, Stock, Projects, StarButton, Plates, Catalogue, VersionPrints, post } from './StudioViews';
 import Onboarding from './Onboarding';
 import { needsStudioSenderSetup } from './preparedRouting';
 import { CurrentAttempt, ConfirmationCard } from './PrintStatus';
@@ -375,8 +377,88 @@ function DimensionStrip({ dimensions }) {
     </div>
   );
 }
+function CrealityPlatesSection({ pid, data, compact = false }) {
+  const [opening, setOpening] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [error, setError] = useState('');
+  const plates = asArray(data?.plates);
+  if (!plates.length) return null;
+
+  async function openPlate(plate) {
+    setOpening(plate.relative_path);
+    setFeedback('');
+    setError('');
+    try {
+      const res = await post('/api/creality/open', { pid, relative_path: plate.relative_path });
+      setFeedback(tr("已在 {0} 中打开（仅预览与手动切片，不会自动打印）", res.version_label || 'Creality Print'));
+    } catch (e) {
+      setError(e.message || tr("请求失败 ({0})", 'open'));
+    } finally {
+      setOpening('');
+    }
+  }
+
+  return (
+    <div className={`creality-plates ${compact ? 'compact' : ''}`}>
+      <p className="muted creality-plates-note">
+        {tr("已通过 Creality Hi 审计，点击即可在 Creality Print 中打开并手动切片打印。")}
+      </p>
+      {feedback && <p className="creality-feedback" role="status">{feedback}</p>}
+      {error && <p className="inline-error" role="alert">{error}</p>}
+      <div className="creality-plate-list">
+        {plates.map((plate) => (
+          <article key={plate.relative_path} className="creality-plate-card">
+            <div className="creality-plate-head">
+              <strong title={plate.name}>{plate.name}</strong>
+              <span className={plate.ok ? 'creality-badge-ok' : 'creality-badge-err'}>
+                <CheckCircle2 size={12} />
+                {plate.ok ? tr("审计通过") : tr("审计异常")}
+              </span>
+            </div>
+            <div className="creality-plate-meta">
+              <span>{tr("{0} 个零件", plate.part_count ?? 0)}</span>
+              <span>{plate.enable_support ? tr("有支撑") : tr("无支撑")}</span>
+              {plate.layer_height && <span>{plate.layer_height} mm</span>}
+              {plate.infill && <span>{plate.infill}</span>}
+              {plate.filament && <span>{plate.filament.split('@')[0].trim()}</span>}
+            </div>
+            {plate.preview_url && (
+              <a
+                className="creality-plate-thumb"
+                href={plate.preview_url}
+                target="_blank"
+                rel="noreferrer"
+                title={tr("查看布局预览")}
+              >
+                <img src={plate.preview_url} alt={plate.name} loading="lazy" />
+              </a>
+            )}
+            <div className="creality-plate-actions">
+              <button
+                type="button"
+                className="button primary"
+                disabled={!plate.ok || !data?.creality_print?.found || opening === plate.relative_path}
+                onClick={() => openPlate(plate)}
+              >
+                <ExternalLink size={14} />
+                {opening === plate.relative_path
+                  ? tr("正在打开 Creality Print…")
+                  : tr("在 Creality Print 中打开")}
+              </button>
+              <a className="button secondary" href={plate.download_url} download>
+                <Download size={14} />
+                {tr("下载 .3mf")}
+              </a>
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}
 function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, open, refresh, summary }) {
   const [project, setProject] = useState(null),
+    [crealityPlates, setCrealityPlates] = useState(null),
     [error, setError] = useState(''),
     [tab, setTab] = useState('brief');
   const [reload, setReload] = useState(0);
@@ -386,9 +468,13 @@ function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, o
     async function load() {
       const sequence = ++latest;
       try {
-        const data = await request('/api/projects/' + encodeURIComponent(id));
+        const [data, cp] = await Promise.all([
+          request('/api/projects/' + encodeURIComponent(id)),
+          request('/api/projects/' + encodeURIComponent(id) + '/creality-plates').catch(() => null),
+        ]);
         if (alive && sequence === latest) {
           setProject(data);
+          setCrealityPlates(cp);
           setError('');
         }
       } catch (e) {
@@ -439,7 +525,7 @@ function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, o
   const downloadable = asArray(p.files).filter((file) => {
     const [category, version] = file.path.split('/');
     if (file.path.endsWith('.lock')) return false;
-    if (category === 'Print') return row?.job_ids.includes(version);
+    if (category === 'Print') return row?.job_ids.includes(version) || version === 'CrealityHi';
     if (category === 'Sources') return current || !row;
     return ['Design', 'Exports', 'Preview'].includes(category) && version === revision;
   });
@@ -543,14 +629,17 @@ function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, o
         </div>{' '}
         <aside className="detail-sidebar" aria-label={tr("本版规格与记录")}>
           <h3>{tr("核验与发打")}</h3>
+          {asArray(crealityPlates?.plates).length > 0 && (
+            <CrealityPlatesSection pid={id} data={crealityPlates} compact />
+          )}
           {groups.has(id) ? (
             <>
               <p className="muted">{tr("本项目可打印分盘 · 请核对版本")}</p>
               <Plates items={groups.get(id)} open={open} />
             </>
-          ) : (
+          ) : asArray(crealityPlates?.plates).length === 0 ? (
             <p className="muted">{tr("暂无可打印分盘")}</p>
-          )}
+          ) : null}
           <a className="text-link" href={'#/materials?tab=shop&project=' + id}>
             <ShoppingBag size={16} />
             {tr("项目配件")}
@@ -636,7 +725,7 @@ function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, o
           >
             {n}
             {v === 'files' && <span>{downloadable.length}</span>}
-            {v === 'prints' && <span>{prints.length}</span>}
+            {v === 'prints' && <span>{prints.length + asArray(crealityPlates?.plates).length}</span>}
           </button>
         ))}
       </div>
@@ -692,6 +781,12 @@ function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, o
             />
           ))}
         {tab === 'prints' && <VersionPrints pid={id} revision={revision} />}
+        {tab === 'prints' && asArray(crealityPlates?.plates).length > 0 && (
+          <section className="creality-plates-panel">
+            <h3>{tr("Creality Print 8.0 分盘 (.3mf)")}</h3>
+            <CrealityPlatesSection pid={id} data={crealityPlates} />
+          </section>
+        )}
         {tab === 'prints' &&
           (prints.length ? (
             <div className="print-list">
@@ -705,13 +800,13 @@ function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, o
                 />
               ))}
             </div>
-          ) : (
+          ) : asArray(crealityPlates?.plates).length === 0 ? (
             <Empty
               icon={Printer}
               title={tr("本版还没有切片任务")}
               description={tr("准备打印后，新的切片和任务会在对应版本下显示。")}
             />
-          ))}
+          ) : null)}
         {tab === 'brief' &&
           (history.length ? (
             <div className="history-list">
@@ -866,7 +961,7 @@ function Library({ onDocument }) {
     <>
       <header className="page-heading">
         <div>
-          <span className="eyebrow">KNOWLEDGE, KEPT CLOSE</span>
+          <span className="eyebrow">{tr("资料与经验")}</span>
           <h1>{tr("资料与经验")}</h1>
           <p>{tr("从可靠资料出发，把自己的经验留给下一件作品。")}</p>
         </div>
@@ -882,7 +977,7 @@ function Library({ onDocument }) {
           <p>{tr("官方规格、本机配置与实物经验分别记录。每个新会话都从这些共同资料接手。")}</p>
         </div>
         <div>
-          <span className="eyebrow">YOUR WORKSPACE</span>
+          <span className="eyebrow">{tr("工作空间")}</span>
           <strong>PrintLab / Library</strong>
           <span>{tr("文件本身就是长期资料")}</span>
         </div>
@@ -936,7 +1031,12 @@ function Library({ onDocument }) {
 }
 function App() {
   const language = useLanguage();
-  const english = language === 'en-GB';
+  const nextLanguage = language === 'ja-JP' ? 'en-GB' : language === 'en-GB' ? 'zh-CN' : 'ja-JP';
+  const langLabel = language === 'ja-JP' ? '日本語' : language === 'en-GB' ? 'EN' : '中文';
+  function changeLanguage(next) {
+    setLanguage(next);
+    post('/api/settings/language', { language: next }).catch(() => {});
+  }
   const [settings, setSettings] = useState(''),
     [launch, open] = useState(null),
     [records, setRecords] = useState([]),
@@ -1214,12 +1314,17 @@ function App() {
             </div>
           )}
           <div className="topbar-actions">
-            <button className="language-toggle" title={english ? '切换简体中文' : 'Switch to English'}
-              onClick={() => setLanguage(english ? 'zh-CN' : 'en-GB')}>{english ? '中' : 'EN'}</button>
+            <button
+              className="language-toggle"
+              title={tr("语言")}
+              onClick={() => changeLanguage(nextLanguage)}
+            >
+              {langLabel}
+            </button>
             {(!!r.state || !home) && (
               <a className="live-link" href="#/printer">
                 <i className="signal" />
-                {r.model || 'X2D'} ·{' '}
+                {r.model || 'CREALITY HI'} ·{' '}
                 {monitor.live && r.state === 'AWAITING_PLATE_CLEAR'
                   ? tr("打印完成 · 等待清板")
                   : labelFor(monitor)}
@@ -1277,10 +1382,11 @@ function App() {
           <Modal title={tr("设置")} onClose={() => setSettings('')} nested={!!doc}>
             <div className="settings-scroll">
               <div className="language-setting">
-                <strong>语言 / Language</strong>
+                <strong>{tr("语言")} / Language</strong>
                 <div className="choices">
-                  <button aria-pressed={!english} onClick={() => setLanguage('zh-CN')}>简体中文</button>
-                  <button aria-pressed={english} onClick={() => setLanguage('en-GB')}>English</button>
+                  <button aria-pressed={language === 'ja-JP'} onClick={() => changeLanguage('ja-JP')}>日本語</button>
+                  <button aria-pressed={language === 'en-GB'} onClick={() => changeLanguage('en-GB')}>English</button>
+                  <button aria-pressed={language === 'zh-CN'} onClick={() => changeLanguage('zh-CN')}>简体中文</button>
                 </div>
               </div>
               <div className="choices">

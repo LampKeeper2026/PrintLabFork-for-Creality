@@ -32,7 +32,7 @@ export function materialEnglishLabel(material) {
 export function deviceRemainingLabel(slot) {
   const value = slot.reported_remaining_percent;
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) return tr("设备余量未知");
-  return tr("{0} {1}% · 可能滞后", slot.fresh ? '设备报告' : '上次设备报告', value);
+  return tr("{0} {1}% · 可能滞后", slot.fresh ? tr("设备报告") : tr("上次设备报告"), value);
 }
 export function inventoryRemainingLabel(material) {
   const grams = material.estimated_remaining_weight ?? material.remaining_weight;

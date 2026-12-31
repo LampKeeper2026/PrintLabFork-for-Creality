@@ -1,6 +1,6 @@
 // Millimetres, with the plate in the XZ plane and its front edge at +Z.
 // The viewport fallback is a drawing scale only. Never send it to a printer.
-export function drawing(machine={}){
+export function drawing(machine={}, model=''){
   const bed=machine.bed;
   const width=bed?.width||240, depth=bed?.depth||240;
   const height=machine.height_mm||Math.max(width,depth);
@@ -12,7 +12,13 @@ export function drawing(machine={}){
   const mounts=tools.map((tool,i)=>({
     ...tool, offset:tool.offset_mm || [(i-(tools.length-1)/2)*spacing,0],
   }));
+  const rawModel = String(model || machine.model || '');
+  const isCrealityHi=/creality\s*hi/i.test(rawModel);
+  const isCrealityCoreXY=/creality/i.test(rawModel) && /(k1|k2|k3|sermoon|ender[- ]?5|gs-|z2|mbox)/i.test(rawModel);
   return {width,depth,height,span,unit,cx,cy,tools:mounts,bedMoves:machine.kinematics==='bed_y',
+    isCrealityHi,
+    isCrealityCoreXY,
+    modelName: rawModel,
     outline:bed?.outline||[[ox,oy],[ox+width,oy],[ox+width,oy+depth],[ox,oy+depth]],
     local:(x,y,z)=>[x-cx,z,cy-y]};
 }
@@ -20,9 +26,10 @@ export function drawing(machine={}){
 export function pose(layout, position, active){
   const [x,y,z]=layout.local(...position);
   const [dx,dy]=layout.tools[active]?.offset||[0,0];
-  // Keep the selected tip on the path, including a Y-moving bed.
-  return {blockX:x-dx, beamY:y, beamZ:layout.bedMoves?0:z+dy,
-          bedZ:layout.bedMoves?-z-dy:0};
+  // Keep the build table centered cleanly (X/Y/Z decoupled) so the bed never
+  // overhangs off the base chassis; move the toolhead smoothly over the plate.
+  return {blockX:x-dx, beamY:y, beamZ:layout.isCrealityHi?z+dy:(layout.bedMoves?0:z+dy),
+          bedZ:0};
 }
 
 export function track(segments){

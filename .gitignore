@@ -26,6 +26,9 @@ Harness/macos/Assets/
 **/.pytest_cache/
 **/*.egg-info/
 *.pyc
+*.lnk
+*.bak
+/installer/output/
 .DS_Store
 .env
 .env.*

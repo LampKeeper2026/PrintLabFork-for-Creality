@@ -39,7 +39,7 @@ function scanMaterial(light){
   });
 }
 
-function attachPlate(model, rig, layout, light, known){
+function attachPlate(model, rig, layout, light, known, initialColor){
   const {cx,cy,width,depth,height,local}=layout;
   const lower = new T.Plane(new T.Vector3(0,-1,0),0);
   const upper = new T.Plane(new T.Vector3(0,1,0),0);
@@ -52,29 +52,53 @@ function attachPlate(model, rig, layout, light, known){
      bounds.min.y < -3 || (known.height_mm && bounds.max.y>height+3) ||
      (known.bed&&(Math.max(-bounds.min.x,bounds.max.x)>width/2+3||
       Math.max(-bounds.min.z,bounds.max.z)>depth/2+3)))throw Error('outside plate');
-  // Independent material sets keep the physical and transparent views on the
-  // very same geometry. Toggling never fetches a new model or resets the layer.
   const meshes=[];
   model.traverse(mesh=>{if(mesh.isMesh)meshes.push(mesh)});
   const scan=scanMaterial(light),outlines=[];
+  const solidColor=new T.Color(initialColor||'#FF7A00');
+  const ghostColor=new T.Color(light?0x58796d:0xb9cad1);
 
   const parts=meshes.map(mesh=>{
+    if(!mesh.geometry.getAttribute('normal'))mesh.geometry.computeVertexNormals();
     mesh.castShadow=true;
     mesh.receiveShadow=true;
-    [mesh.material].flat().forEach(mat=>{
-      mat.clippingPlanes=[lower];mat.clipShadows=true;mat.side=T.DoubleSide;mat.needsUpdate=true;
-    });
+    if(layout.isCrealityHi){
+      mesh.material=new T.MeshStandardMaterial({
+        color:solidColor.clone(),roughness:0.36,metalness:0.05,
+        clippingPlanes:[lower],clipShadows:true,side:T.DoubleSide,
+      });
+    }else{
+      [mesh.material].flat().forEach(mat=>{
+        mat.clippingPlanes=[lower];mat.clipShadows=true;mat.side=T.DoubleSide;mat.needsUpdate=true;
+      });
+    }
     const ghost=mesh.clone(false);
     ghost.castShadow=false;ghost.receiveShadow=false;
-    ghost.material=new T.MeshLambertMaterial({
-      flatShading:!mesh.geometry.getAttribute('normal'),color:light?0x58796d:0x9fbcb3,
-      clippingPlanes:[upper],transparent:true,opacity:light?.26:.18,side:T.DoubleSide,depthWrite:false
+    ghost.material=new T.MeshStandardMaterial({
+      flatShading:!mesh.geometry.getAttribute('normal'),color:ghostColor,
+      roughness:0.65,metalness:0.02,
+      clippingPlanes:[upper],transparent:true,opacity:light?.28:.20,side:T.DoubleSide,depthWrite:false
     });
+    let ghostEdge=null;
+    if(layout.isCrealityHi){
+      const vc=mesh.geometry.index?.count||mesh.geometry.attributes.position.count;
+      if(vc<=400000){
+        ghostEdge=new T.LineSegments(
+          new T.EdgesGeometry(mesh.geometry,28),
+          new T.LineBasicMaterial({
+            color:light?0x1f5f4e:0x8be2c4,transparent:true,opacity:0.42,
+            clippingPlanes:[upper],depthWrite:false,
+          })
+        );
+        ghostEdge.renderOrder=3;
+        ghost.add(ghostEdge);
+      }
+    }
     const xray=mesh.clone(false);
     xray.castShadow=false;xray.receiveShadow=false;
     xray.material=scan;xray.renderOrder=4;xray.visible=false;
     mesh.parent.add(ghost,xray);
-    return {mesh,ghost,xray};
+    return {mesh,ghost,ghostEdge,xray};
   });
   rig.bed.add(assembly);
   function lines(color,opacity,order){
@@ -158,8 +182,8 @@ function attachPlate(model, rig, layout, light, known){
   return {update,show,highlight,bounds};
 }
 
-function createStage(host,light,machine,onFailure){
-  const layout=drawing(machine);
+function createStage(host,light,machine,modelName,onFailure){
+  const layout=drawing(machine, modelName);
   const {span,depth,height,unit}=layout;
   const renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});
   const canvas=renderer.domElement;
@@ -180,10 +204,26 @@ function createStage(host,light,machine,onFailure){
   const scene=new T.Scene();
   const camera=new T.PerspectiveCamera(32,1,Math.max(.01,span/1000),span*22);
   const controls=new OrbitControls(camera,canvas);
-  controls.enablePan=false;
+  controls.enablePan=true;
+  controls.screenSpacePanning=true;
   controls.minPolarAngle=.07;controls.maxPolarAngle=Math.PI*.63;
   controls.minDistance=span*.09;controls.maxDistance=span*12;
   controls.zoomSpeed=.84;
+  function applyControlMode(mode){
+    if(mode==='cad'){
+      // CAD-like: Middle-drag = Pan, Right-drag = Rotate, Left-drag = Rotate, Wheel = Zoom
+      controls.mouseButtons={LEFT:T.MOUSE.ROTATE,MIDDLE:T.MOUSE.PAN,RIGHT:T.MOUSE.ROTATE};
+    }else{
+      // Standard: Left-drag = Rotate, Middle-drag = Pan, Right-drag = Pan, Wheel = Zoom
+      controls.mouseButtons={LEFT:T.MOUSE.ROTATE,MIDDLE:T.MOUSE.PAN,RIGHT:T.MOUSE.PAN};
+    }
+    canvas.dataset.controlMode=mode||'standard';
+  }
+  applyControlMode('standard');
+  // Prevent default browser auto-scroll icon on middle-button press over 3D canvas
+  const blockMiddle=e=>{if(e.button===1)e.preventDefault()};
+  canvas.addEventListener('mousedown',blockMiddle);
+  canvas.addEventListener('auxclick',blockMiddle);
   const rig=createRig(scene,layout,light);
   scene.add(new T.HemisphereLight(0xeef6ff,0xcad2cc,light?1.75:1.43));
   const sun=(color,power,x,y,z,shadow=false)=>{
@@ -228,6 +268,12 @@ function createStage(host,light,machine,onFailure){
         lastPose=[layout.cx+x+w*.32*Math.cos(clock*1.8),layout.cy-z+d*.29*Math.sin(clock*2.7),cutY];
       }
       rig.move(lastPose,machine.active);
+      rig.setStatus?.({
+        state: current.state,
+        progress: current.progress,
+        nozzle: current.temperatures?.nozzle,
+        bed: current.temperatures?.bed,
+      });
       const angle=rig.effects(active,clock,cutY,bounds,step?.kind||source==='sweep');
       canvas.dataset.radar=angle?.toFixed(5)??'';
       rig.group.position.z=scan?-rig.bed.position.z:0;
@@ -254,6 +300,9 @@ function createStage(host,light,machine,onFailure){
       box.getCenter(controls.target);
       const extent=Math.max(size.x,size.y,size.z,span*.12);
       distance=extent*3.23;
+    }else if(layout.isCrealityHi){
+      controls.target.set(0,height*.35,10*unit);
+      distance=Math.max(span*3.52,(height+75*unit)*2.68,depth*3.95);
     }else{
       controls.target.set(0,height*.41,0);
       distance=Math.max(span*3.14,(height+65*unit)*2.41,depth*(layout.bedMoves?3.65:3.08));
@@ -291,7 +340,8 @@ function createStage(host,light,machine,onFailure){
   return {
     update(next){
       if(dead)return;
-      const {job,state,machine,printing,transparent,play}=next;
+      const {job,state,machine,printing,transparent,play,controlMode}=next;
+      applyControlMode(controlMode||'standard');
       current=next;
       const changed=plate?.update(job,state);
       if(changed){
@@ -332,12 +382,14 @@ function createStage(host,light,machine,onFailure){
       });
       const result=await new GLTFLoader(manager).parseAsync(await response.arrayBuffer(),'');
       if(dead){free(result.scene);return}
-      try{plate=attachPlate(result.scene,rig,layout,light,machine)}
+      try{plate=attachPlate(result.scene,rig,layout,light,machine,current?.job?.color)}
       catch(error){free(result.scene);throw error}
     },
     dispose(){
       dead=true;cancelAnimationFrame(frame);resize.disconnect();
       canvas.removeEventListener('keydown',keyboard);
+      canvas.removeEventListener('mousedown',blockMiddle);
+      canvas.removeEventListener('auxclick',blockMiddle);
       canvas.removeEventListener('webglcontextlost',onFailure);
       document.removeEventListener('visibilitychange',visibility);
       controls.removeEventListener('change',draw);controls.dispose();
@@ -348,14 +400,14 @@ function createStage(host,light,machine,onFailure){
 
 
 export default function PrinterCabin(props){
-  const {job,theme,machine={},onPhase}=props;
+  const {job,theme,machine={},model='',onPhase}=props;
   const host=useRef(null),stage=useRef(null),current=useRef(props);
   const [phase,setPhase]=useState('loading');
   const [attempt,retry]=useState(0);
   current.current=props;
   const url=job?.url;
   // Live telemetry changes never re-create the WebGL context or restart a path.
-  const geometry=JSON.stringify([machine.bed,machine.height_mm,machine.kinematics,machine.tools]);
+  const geometry=JSON.stringify([model,machine.bed,machine.height_mm,machine.kinematics,machine.tools]);
   useEffect(()=>{
     const controller=new AbortController();
     function failed(){
@@ -364,7 +416,7 @@ export default function PrinterCabin(props){
       setPhase('fallback');
     }
     try{
-      const cabin=createStage(host.current,theme==='light',machine,failed);
+      const cabin=createStage(host.current,theme==='light',machine,model,failed);
       stage.current=cabin;
       if(url){
         setPhase('loading');
@@ -382,7 +434,7 @@ export default function PrinterCabin(props){
   useEffect(() => {
     host.current?.querySelector('canvas')?.setAttribute('aria-label', tr("打印机三维视图，可拖动或用方向键旋转，用滚轮或加减键缩放"));
   });
-  useEffect(()=>stage.current?.update(props),[job,props.state,machine,props.play,props.transparent,props.printing]);
+  useEffect(()=>stage.current?.update(props),[job,props.state,machine,props.progress,props.temperatures,props.play,props.transparent,props.printing,props.controlMode]);
   return <div className="cabin-wrap" data-phase={phase}>
     <div ref={host} className="cabin-host" hidden={phase==='fallback'||phase==='failed'}/>
     {phase==='loading'&&<span className="cabin-message">{tr("读取当前切片…")}</span>}

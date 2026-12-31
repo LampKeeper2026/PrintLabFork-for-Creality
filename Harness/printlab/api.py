@@ -212,6 +212,133 @@ def creality_status():
     )
 
 
+@app.get("/api/projects/{pid}/creality-plates")
+def creality_project_plates(pid: str):
+    from . import creality_hi
+    if not re.fullmatch(r"P[0-9]{3,}", pid):
+        raise HTTPException(404, "Project not found")
+    folder = core.project_path(pid)
+    plates = creality_hi.list_project_plates(folder)
+    for row in plates:
+        row["download_url"] = f"/api/files/{pid}/{row['relative_path']}"
+        row["preview_url"] = f"/api/files/{pid}/{row['preview_relative_path']}" if row.get("preview_relative_path") else None
+    install = creality_hi.find_creality_print_install()
+    return {
+        "project_id": pid,
+        "creality_print": {
+            "found": bool(install.get("found")),
+            "version_label": install.get("version_label") or "Creality Print",
+        },
+        "plates": plates,
+    }
+
+
+class CrealityOpen(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pid: str | None = Field(default=None, pattern=r"^P[0-9]{3,}$")
+    relative_path: str | None = Field(default=None, max_length=512)
+    launch_only: bool = False
+
+
+@app.post("/api/creality/open")
+def creality_open(body: CrealityOpen, request: Request):
+    """Open an audited .3mf in Creality Print or launch Creality Print (never auto-prints)."""
+    from . import creality_hi
+    _session(request, write=True)
+    try:
+        if body.launch_only and not body.pid and not body.relative_path:
+            return creality_hi.launch_creality_print()
+        if not body.pid or not body.relative_path:
+            raise HTTPException(422, "pid and relative_path are required unless launch_only is true")
+        folder = core.project_path(body.pid)
+        target = core.safe_path(folder, body.relative_path)
+        return creality_hi.open_in_creality_print(target)
+    except core.WorkflowError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+class CrealityConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    host: str | None = Field(default=None, max_length=253)
+    model: str | None = Field(default=None, max_length=80)
+    cfs_units: int | None = Field(default=None, ge=0, le=4)
+    bed_type: str | None = Field(default=None, max_length=64)
+
+
+@app.get("/api/creality/models")
+def creality_models():
+    from . import creality_hi
+    models = creality_hi.list_creality_models()
+    return {"count": len(models), "models": models}
+
+
+@app.get("/api/update/check")
+def update_check():
+    from . import updater
+    return updater.check_for_updates()
+
+
+@app.post("/api/update/install")
+def update_install(request: Request):
+    from . import updater
+    _session(request, write=True)
+    try:
+        return updater.download_and_launch_installer(silent=False)
+    except Exception as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/api/creality/config")
+def creality_config(body: CrealityConfig, request: Request):
+    """Update Creality printer model, LAN host, and Creality Print connection settings safely."""
+    from . import creality_hi
+    _session(request, write=True)
+    cfg_path = core.ROOT / "Runtime/config.json"
+    cfg = core.read_json(cfg_path, {})
+    host_val = (body.host or "").strip() if body.host is not None else cfg.get("creality_hi_host")
+    try:
+        if host_val:
+            host_val = creality_hi._validate_host(host_val)
+            cfg["creality_hi_host"] = host_val
+            cfg.setdefault("creality_hi_fluidd_port", 4408)
+            cfg.setdefault("creality_hi_moonraker_port", 7125)
+            cfg.setdefault("creality_hi_ws_port", 9999)
+        elif body.host is not None:
+            cfg.pop("creality_hi_host", None)
+        if body.model is not None and body.model.strip():
+            cfg["creality_printer_model"] = body.model.strip()
+        cfg["printer_backend"] = "creality_hi"
+        cfg["creality_filaments_enabled"] = True
+        core.write_json(cfg_path, cfg)
+        if body.cfs_units is not None or body.bed_type is not None or host_val:
+            creality_hi.init_device_card(
+                host=host_val or None,
+                cfs_units=body.cfs_units if body.cfs_units is not None else 1,
+                bed_type=body.bed_type or creality_hi.DEFAULT_BED_TYPE,
+                source="Studio Web UI Creality connection update",
+            )
+    except core.WorkflowError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return creality_hi.doctor()
+
+
+class UiLanguageBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    language: Literal["ja-JP", "zh-CN", "en-GB"]
+
+
+@app.post("/api/settings/language")
+def set_language_pref(body: UiLanguageBody, request: Request):
+    from . import onboarding
+    _session(request, write=True)
+    onboarding.set_ui_language(body.language)
+    cfg_path = core.ROOT / "Runtime/config.json"
+    cfg = core.read_json(cfg_path, {})
+    cfg["ui_language"] = body.language
+    core.write_json(cfg_path, cfg)
+    return {"ok": True, "language": body.language}
+
+
 @app.get("/api/solidcraft/status")
 def solidcraft_status():
     from . import solidcraft_bridge

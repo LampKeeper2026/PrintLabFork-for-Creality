@@ -1,11 +1,12 @@
 import {t as tr} from './i18n.js';
 import React, {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {
-  ArrowUpRight, Box, Camera, CircleAlert, Fan, History, Layers,
+  ArrowUpRight, Box, Camera, CircleAlert, ExternalLink, Fan, History, Layers,
   Lightbulb, Pause, Play, RefreshCw, WifiOff
 } from 'lucide-react';
 import {useCamera} from './useMonitor';
 import {motionSource} from './printerMotion';
+import {post} from './StudioViews';
 import './printer-home.css';
 
 const PrinterCabin=lazy(()=>import('./PrinterCabin'));
@@ -13,7 +14,7 @@ const labels={
   get RUNNING() { return tr("打印中"); }, get PAUSE() { return tr("已暂停"); }, get PAUSED() { return tr("已暂停"); }, get PREPARE() { return tr("准备中"); }, get SLICING() { return tr("切片中"); },
   get IDLE() { return tr("待机"); }, get FINISH() { return tr("打印完成"); }, get COMPLETED() { return tr("打印完成"); }, get AWAITING_PLATE_CLEAR() { return tr("待清板"); },
   get FAILED() { return tr("打印失败"); }, get ERROR() { return tr("设备异常"); }, get CANCELLED() { return tr("已取消"); }, get OFFLINE() { return tr("设备离线"); },
-  get UNAVAILABLE() { return tr("连接中断"); }, get UNCONFIGURED() { return tr("尚未配置"); }, get UNKNOWN() { return tr("状态未知"); }
+  get UNAVAILABLE() { return tr("连接中断"); }, get UNCONFIGURED() { return tr("尚未配置"); }, get CREALITY_PRINT_READY() { return tr("Creality Print 已就绪"); }, get UNKNOWN() { return tr("状态未知"); }
 };
 const pad=n=>String(n).padStart(2,'0');
 function clock(at){const d=new Date(at);return pad(d.getHours())+':'+pad(d.getMinutes())}
@@ -26,7 +27,7 @@ function reading(value,suffix=''){return value==null?'—':Math.round(value)+suf
 export function labelFor(m){
   if(m.error)return tr("连接中断");
   if(!m.row)return tr("读取状态");
-  if(!m.live&&!['OFFLINE','UNAVAILABLE','UNCONFIGURED'].includes(m.row.state))return tr("数据已过期");
+  if(!m.live&&!['OFFLINE','UNAVAILABLE','UNCONFIGURED','CREALITY_PRINT_READY'].includes(m.row.state))return tr("数据已过期");
   return labels[m.row.state]||tr("状态未知");
 }
 
@@ -171,6 +172,7 @@ function Slots({slots,stale}){
 
 function Readout({m,onDiagnose}){
   const r=m.row||{},job=m.live?r.job:null;
+  const [cpBusy,setCpBusy]=useState(false),[cpNote,setCpNote]=useState('');
   const state=labelFor(m),progress=r.progress;
   const label=!m.live?state:r.state==='AWAITING_PLATE_CLEAR'&&r.completed?tr("打印完成 · 等待清板"):state;
   const title=job?.name||r.task;
@@ -180,25 +182,41 @@ function Readout({m,onDiagnose}){
     IDLE:tr("当前没有打印任务"),AWAITING_PLATE_CLEAR:tr("请在设备旁确认热床已清空"),
     PAUSED:tr("请检查设备提示"),PAUSE:tr("请检查设备提示"),
     FINISH:tr("等待实物检查"),COMPLETED:tr("等待实物检查"),
-  })[r.state]:null;
+  })[r.state]:(r.state==='CREALITY_PRINT_READY'?tr("未配置 LAN IP（当前为 Creality Print 本地手动交接模式）"):null);
+  async function launchCreality(){
+    setCpBusy(true);setCpNote('');
+    try{
+      const res=await post('/api/creality/open',{launch_only:true});
+      setCpNote(tr("已启动 {0}（不会自动打印）",res.version_label||'Creality Print'));
+    }catch(e){
+      setCpNote(e.message||tr("请求失败 ({0})",'open'));
+    }finally{setCpBusy(false);}
+  }
   return <div className="monitor-readout" aria-label={tr("任务进度")}>
     <div className="monitor-state"><b/>{label}{!m.live&&showMetadata?(" " + tr("· 上次读数")):''}</div>
-    {title&&<h1 title={title}>{job?
+    {title&&<h1 title={title}>{job?.project?
       <a href={'#/projects/'+job.project+'/'+job.revision}>{title}<ArrowUpRight size={18}/></a>:title}</h1>}
-    {job&&<small className="mission-number" title={job.id}>{job.project} / {job.revision} {tr("· 第 {0} 盘",job.plate)}</small>}
+    {job&&<small className="mission-number" title={job.id}>
+      {job.project ? `${job.project} / ${job.revision}` : tr("外部印刷")}
+      {job.filament_type ? ` · ${job.filament_type}` : ''}
+      {job.color && <span className="filament-dot" style={{backgroundColor: job.color}}/>}
+    </small>}
     {showMetadata&&<div className="percent"><strong>{reading(progress)}</strong><span>%</span></div>}
     {showMetadata&&<div className="print-meta">
       <div><span>{tr("层数")}</span><strong>{reading(r.layer)} <em>/ {reading(r.total_layers)}</em></strong>
-        {job?.height_mm!=null&&<small>{job.height_mm.toFixed(2)} mm</small>}
+        {job?.height_mm!=null&&<small>{job.height_mm.toFixed(1)}{job.object_height_mm?` / ${job.object_height_mm.toFixed(1)}`:''} mm</small>}
       </div>
       {m.live&&r.remaining!=null&&<><div><span>{tr("剩余")}</span><strong>{duration(r.remaining)}</strong></div>
         <div><span>{tr("预计完成")}</span><strong>{clock(m.at+r.remaining*60000)}</strong></div></>}
     </div>}
     {note&&<p>{note}</p>}
+    {cpNote&&<p role="status">{cpNote}</p>}
     {m.live&&r.state==='RUNNING'&&r.stage&&r.stage!=='Printing'&&<p>{r.stage}</p>}
     {m.live&&r.task&&!job&&<p>{tr("当前任务未关联到可核实的切片模型")}</p>}
+    {r.creality_print?.found&&<button className="monitor-link" disabled={cpBusy} onClick={launchCreality}><ExternalLink size={15}/>{cpBusy?tr("正在打开 Creality Print…"):tr("启动 Creality Print")}</button>}
+    {r.creality_print?.fluidd_url&&m.live&&<a className="monitor-link" href={r.creality_print.fluidd_url} target="_blank" rel="noreferrer">Fluidd <ArrowUpRight size={15}/></a>}
     {!m.live&&r.state==='UNCONFIGURED'&&<a className="monitor-link" href="#/onboarding">{tr("连接打印机")} <ArrowUpRight size={16}/></a>}
-    {!m.live&&r.state!=='UNCONFIGURED'&&m.row&&<button className="monitor-link" onClick={m.refresh}><WifiOff size={16}/>{tr("重新连接")}</button>}
+    {!m.live&&!['UNCONFIGURED','CREALITY_PRINT_READY'].includes(r.state)&&m.row&&<button className="monitor-link" onClick={m.refresh}><WifiOff size={16}/>{tr("重新连接")}</button>}
     {!m.live&&(m.error||m.row)&&<button className="monitor-link" onClick={onDiagnose}>{tr("排查连接")}</button>}
     {m.error&&!m.row&&<button className="monitor-link" onClick={m.refresh}>{tr("重新连接")}</button>}
   </div>;
@@ -209,6 +227,14 @@ export default function PrinterHome({theme,m,count,onDiagnose}){
   const r=m.row||{}, job=m.live?r.job:null;
   const machine=r.machine||emptyMachine;
   const [view,setView]=useState('3d'),[phase,setPhase]=useState('loading');
+  const [controlMode,setControlMode]=useState(()=>{
+    try{return localStorage.getItem('printlab-control-mode')||'standard'}catch{return 'standard'}
+  });
+  function toggleControlMode(){
+    const next=controlMode==='cad'?'standard':'cad';
+    setControlMode(next);
+    try{localStorage.setItem('printlab-control-mode',next)}catch{}
+  }
   const [play,setPlay]=useState(()=>!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const camera=m.live&&r.camera&&view==='camera';
   useEffect(()=>{
@@ -243,6 +269,9 @@ export default function PrinterHome({theme,m,count,onDiagnose}){
               <Layers size={15}/>{tr("透视")}</button>
             {r.camera&&<button aria-pressed={!!camera} disabled={!m.live} onClick={()=>setView('camera')}
               title={tr("按需读取机内快照，设备可能按设置补光")}><Camera size={15}/>{tr("实机画面")}</button>}
+            <button aria-pressed={controlMode==='cad'} onClick={toggleControlMode}
+              title={controlMode==='cad'?'CAD操作: ホイール押込みドラッグ=移動 / 右ドラッグ=回転 / ホイール=ズーム':'通常操作: 左ドラッグ=回転 / ホイール押込み・右ドラッグ=移動 / ホイール=ズーム'}>
+              {controlMode==='cad'?'CAD':'標準'}</button>
           </div>
 
         </div>
@@ -252,7 +281,8 @@ export default function PrinterHome({theme,m,count,onDiagnose}){
         {camera?<CameraView key={r.run_id||r.task}/>:
           <Suspense fallback={<div className="cabin-message">{tr("载入视图…")}</div>}>
             <PrinterCabin key={job?.url||'empty'} job={job} state={r.state} theme={theme} machine={machine}
-              printing={printing} play={play} transparent={scan} onPhase={setPhase}/>
+              model={r.model||''} progress={r.progress} temperatures={r.temperatures}
+              printing={printing} play={play} transparent={scan} controlMode={controlMode} onPhase={setPhase}/>
           </Suspense>}
         <Readout m={m} onDiagnose={onDiagnose}/>
         {!camera&&showing&&<div className="cabin-caption">

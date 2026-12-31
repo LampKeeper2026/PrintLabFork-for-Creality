@@ -202,28 +202,123 @@ def snapshot():
     """Missing geometry and unavailable actuators cannot take down telemetry."""
     cfg = core.config()
     if cfg.get('printer_backend') == 'creality_hi':
-        host = cfg.get('creality_hi_host')
-        if not host:
-            return dict(state='UNCONFIGURED', model='CREALITY HI', fresh=False, controls=None, job=None), {}
         from . import creality_hi
+        install = creality_hi.find_creality_print_install(cfg)
+        host = cfg.get('creality_hi_host')
+        selected_model = str(cfg.get('creality_printer_model') or 'Creality Hi').strip()
+        active_spec = creality_hi.spec_for_model(selected_model, cfg)
+        model_label = selected_model.upper()
+        fluidd_port = int(cfg.get('creality_hi_fluidd_port', 4408))
+        cp_meta = {
+            'found': bool(install.get('found')),
+            'version_label': install.get('version_label') or 'Creality Print',
+            'host': host or None,
+            'fluidd_url': f'http://{host}:{fluidd_port}/' if host else None,
+            'model': selected_model,
+        }
+        base_raw = {
+            'id': 1,
+            'printable_area': active_spec.get('printable_area'),
+            'printable_height': active_spec.get('printable_height'),
+            'kinematics': active_spec.get('kinematics', 'bed_y'),
+            'nozzles': [{'nozzle_diameter': active_spec.get('default_nozzle_mm', 0.4)}],
+        }
+        base_machine = monitor_profile.describe(base_raw, model_label, {})
+        if not host:
+            return dict(
+                state='CREALITY_PRINT_READY' if cp_meta['found'] else 'UNCONFIGURED',
+                model=model_label, machine=base_machine, creality_print=cp_meta,
+                fresh=False, controls=None, job=None,
+            ), {}
         lan = creality_hi.probe_lan(
             host,
-            fluidd_port=int(cfg.get('creality_hi_fluidd_port', 4408)),
+            fluidd_port=fluidd_port,
             moonraker_port=int(cfg.get('creality_hi_moonraker_port', 7125)),
             ws_port=int(cfg.get('creality_hi_ws_port', 9999)),
         )
         raw = lan.get('printer') or {}
         if lan.get('state') != 'online' or not raw:
-            return dict(state='OFFLINE', model='CREALITY HI', fresh=False, controls=None, job=None), {}
+            return dict(
+                state='OFFLINE', model=model_label, machine=base_machine,
+                creality_print=cp_meta, fresh=False, controls=None, job=None,
+            ), {}
+        # Apply active Creality model dimensions & kinematics
+        raw = {
+            **raw,
+            'model': selected_model,
+            'printable_area': active_spec.get('printable_area'),
+            'printable_height': active_spec.get('printable_height'),
+            'kinematics': active_spec.get('kinematics', 'bed_y'),
+        }
         state = state_of(raw)
-        machine = monitor_profile.describe(raw, 'CREALITY HI', {})
+        machine = monitor_profile.describe(raw, model_label, {})
         temperatures = raw.get('temperatures') or {}
         fields = [n['sensor'] for n in machine['tools']] + [x for x in ('bed', 'chamber')
                                                             if x in temperatures or x + '_target' in temperatures]
         temps = {key: number(temperatures.get(key), 1000, -40)
                  for kind in fields for key in (kind, kind + '_target')}
+        live_job = None
+        if state in JOB_STATES:
+            obj_h = number(raw.get('object_height_mm'), 305.0, 0.2)
+            layer_h = number(raw.get('layer_height_mm'), 2.0, 0.04) or 0.2
+            layer = number(raw.get('layer_num'), 10**6)
+            total_l = number(raw.get('total_layers'), 10**6)
+            prog = number(raw.get('progress'))
+            pos = machine.get('position_mm')
+            # Best current printed Z height (mm)
+            cur_z = None
+            if pos and len(pos) >= 3 and 0 <= pos[2] <= (obj_h + 1.0 if obj_h else 305.0):
+                cur_z = pos[2]
+            elif layer is not None:
+                cur_z = layer * layer_h
+            elif obj_h and prog is not None:
+                cur_z = obj_h * (prog / 100.0)
+            if obj_h and cur_z is not None:
+                cur_z = round(max(0.0, min(obj_h, cur_z)), 2)
+
+            matched = creality_hi.match_live_plate(raw)
+            color = raw.get('filament_color') or (matched.get('color') if matched else None) or '#FF7A00'
+            if matched:
+                m_url = f"/api/monitor/creality-plate/{matched['pid']}/{matched['digest']}"
+                live_job = {
+                    'id': matched['stem'],
+                    'project': matched['pid'],
+                    'name': text(matched['project_name'], 120),
+                    'revision': matched['revision'],
+                    'plate': 1,
+                    'plate_name': matched['name'],
+                    'digest': matched['digest'],
+                    'url': m_url + '.glb',
+                    'cover': m_url + '.png' if matched.get('layout_png') else None,
+                    'height_mm': cur_z,
+                    'object_height_mm': obj_h,
+                    'color': color,
+                    'filament_type': raw.get('filament_type') or '',
+                    'matched_source': 'printlab_3mf',
+                    'segments': [],
+                    'interior': [],
+                }
+            elif raw.get('exclude_objects'):
+                eo_key = str(abs(hash((raw.get('current_print'), len(raw['exclude_objects'])))))[:10]
+                live_job = {
+                    'id': text(raw.get('current_print'), 80),
+                    'project': None,
+                    'name': text(raw.get('current_print'), 120),
+                    'revision': None,
+                    'plate': 1,
+                    'digest': eo_key,
+                    'url': f'/api/monitor/creality-fallback.glb?k={eo_key}',
+                    'cover': None,
+                    'height_mm': cur_z,
+                    'object_height_mm': obj_h,
+                    'color': color,
+                    'filament_type': raw.get('filament_type') or '',
+                    'matched_source': 'exclude_object',
+                    'segments': [],
+                    'interior': [],
+                }
         data = dict(
-            state=state, model='CREALITY HI', machine=machine,
+            state=state, model=model_label, machine=machine, creality_print=cp_meta,
             completed=state in ('COMPLETED', 'FINISH'),
             run_id=None, name=text(raw.get('name'), 64), fresh=True, age=0,
             temperatures=temps,
@@ -234,7 +329,7 @@ def snapshot():
             remaining=number(raw.get('remaining_time'), 10**6) if state in ('RUNNING', 'PREPARE') else None,
             stage='Klipper / Fluidd' if state in JOB_STATES else '',
             camera=False, printing=(state == 'RUNNING'),
-            controls=None, job=None, alerts=[], slots=[],
+            controls=None, job=live_job, alerts=[], slots=[],
         )
         return data, raw
     pid = cfg.get('printer_id')

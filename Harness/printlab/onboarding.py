@@ -33,7 +33,7 @@ def _save(value, event):
     return value
 
 
-UI_LANGUAGES = ('zh-CN', 'en-GB')
+UI_LANGUAGES = ('ja-JP', 'zh-CN', 'en-GB')
 
 
 def get_ui_language():
@@ -264,15 +264,23 @@ def view(device=None, inventory=None):
     value = copy.deepcopy(state())
     card = core.read_json(core.safe_path(core.ROOT, workspace.DOCUMENTS['device'], require_file=False), {})
     cfg = workspace.connection()
+    raw_cfg = core.config()
+    creality_mode = raw_cfg.get('printer_backend') == 'creality_hi'
     binding = card.get('connection', {})
-    selected_device_matches = bool(binding and binding.get('printer_id') == cfg['printer_id']
-                                   and binding.get('bambuddy_url') == cfg['bambuddy_url'])
+    selected_device_matches = (
+        bool(raw_cfg.get('creality_hi_host')) or bool(raw_cfg.get('creality_print_path'))
+        if creality_mode
+        else bool(binding and binding.get('printer_id') == cfg['printer_id']
+                  and binding.get('bambuddy_url') == cfg['bambuddy_url'])
+    )
     questions = []
-    if core.config().get('printer_id') is None:
+    if not creality_mode and raw_cfg.get('printer_id') is None:
         questions.append({'id': 'printer', 'text': '你使用哪些打印机？请选择这次要连接的一台。'})
     for key, text in [('cloud_needs', '你现在怎样使用 Handy 和 Studio？有哪些连接方式需要保留？'),
                       ('additional_materials', '除了已装载和已登记的耗材，你还有哪些材料？'),
                       ('usage_goals', '你主要想制作什么，最重视哪些使用效果？')]:
+        if creality_mode and key == 'cloud_needs':
+            continue
         if key not in value['answers']:
             questions.append({'id': key, 'text': text})
     roles = [{**{'role': role, 'title': title, 'status': 'pending'}, **value['roles'].get(role, {})}
@@ -283,7 +291,7 @@ def view(device=None, inventory=None):
     for role in roles:
         if role['status'] != 'introduced':
             next_actions.append({'kind': 'role', 'role': role['role'], 'text': f"完成 {role['title']} 的创建与首次介绍"})
-    if card.get('verification_status') != 'connected_readonly' or not selected_device_matches:
+    if (not creality_mode and (card.get('verification_status') != 'connected_readonly' or not selected_device_matches)) or (creality_mode and not selected_device_matches):
         next_actions.append({'kind': 'device', 'text': '核对设备身份、打印板、喷嘴与实际供料连接'})
     return {**value, 'workspace': str(core.ROOT), 'platform': platform.system(), 'roles': roles,
             'questions': questions, 'next_actions': next_actions,

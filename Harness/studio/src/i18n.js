@@ -1,21 +1,28 @@
 import english from './ui.en-GB.json' with {type: 'json'};
+import japanese from './ui.ja-JP.json' with {type: 'json'};
 
 import {useSyncExternalStore} from 'react';
 
-const defaultLanguage = 'zh-CN';
+const japaneseLanguage = 'ja-JP';
+const chineseLanguage = 'zh-CN';
 const englishLanguage = 'en-GB';
+const supportedLanguages = [japaneseLanguage, englishLanguage, chineseLanguage];
 const storageKey = 'printlab-language';
 
 function supported(language) {
-  return language === englishLanguage ? englishLanguage : defaultLanguage;
+  return supportedLanguages.includes(language) ? language : japaneseLanguage;
 }
 
 function valid(value) {
-  return value === defaultLanguage || value === englishLanguage;
+  return supportedLanguages.includes(value);
 }
 
 function browserLanguage() {
-  return /^zh\b/i.test(globalThis.navigator?.language || '') ? defaultLanguage : englishLanguage;
+  const nav = globalThis.navigator?.language || '';
+  if (/^ja\b/i.test(nav)) return japaneseLanguage;
+  if (/^zh\b/i.test(nav)) return chineseLanguage;
+  if (/^en\b/i.test(nav)) return englishLanguage;
+  return japaneseLanguage;
 }
 
 let manual;
@@ -63,9 +70,12 @@ export function useLanguage() {
 }
 
 export function t(message, ...values) {
-  const translated = language === englishLanguage && Object.hasOwn(english, message)
-    ? english[message]
-    : message;
+  let translated = message;
+  if (language === japaneseLanguage && Object.hasOwn(japanese, message)) {
+    translated = japanese[message];
+  } else if (language === englishLanguage && Object.hasOwn(english, message)) {
+    translated = english[message];
+  }
   return values.length
     ? translated.replace(/\{(\d+)\}/g, (token, index) => index < values.length ? String(values[index]) : token)
     : translated;
@@ -78,7 +88,7 @@ export function nozzleRoute(route) {
   return prefix + t(route.text.slice(prefix.length));
 }
 
-const tags = {
+const tagsEn = {
   "拍摄器材": "Photography",
   "桌面数码": "Desk Tech",
   "家居壁挂": "Home Mount",
@@ -113,8 +123,47 @@ const tags = {
   "充电": "Charging",
   "家具": "Home"
 };
+
+const tagsJa = {
+  "拍摄器材": "撮影機材",
+  "桌面数码": "デスク周り",
+  "家居壁挂": "壁掛け・収納",
+  "宠物": "ペット",
+  "工作室": "スタジオ",
+  "磁吸": "マグネット",
+  "壁挂": "壁掛け",
+  "多色": "多色印刷",
+  "免支撑": "サポート不要",
+  "含五金": "市販金具あり",
+  "已验证好打": "印刷検証済",
+  "常重打": "リピート印刷",
+  "高迭代": "高反復設計",
+  "收纳": "収納",
+  "支架": "スタンド",
+  "家居": "ホーム",
+  "摆件": "インテリア",
+  "机器人": "ロボティクス",
+  "配件": "アクセサリ",
+  "有配件清单": "パーツ一覧あり",
+  "改装": "改造・リミックス",
+  "转接件": "アダプタ",
+  "保护壳": "ケース",
+  "防护": "保護カバー",
+  "托盘": "トレイ",
+  "夹持": "クランプ",
+  "标志": "ロゴ・プレート",
+  "卡册": "カード収納",
+  "空间复原": "空間モデル",
+  "握把": "グリップ",
+  "外部成品": "外部モデル",
+  "充电": "充電アクセサリ",
+  "家具": "家具"
+};
+
 export function translateTagLabel(name) {
-  return language === englishLanguage && Object.hasOwn(tags, name) ? tags[name] : name;
+  if (language === japaneseLanguage && Object.hasOwn(tagsJa, name)) return tagsJa[name];
+  if (language === englishLanguage && Object.hasOwn(tagsEn, name)) return tagsEn[name];
+  return name;
 }
 
 export function formatDate(value, options) {
@@ -129,5 +178,6 @@ export function formatDuration(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return null;
   const minutes = Math.ceil(seconds / 60), hours = Math.floor(minutes / 60);
   if (language === englishLanguage) return [hours && hours + 'h', (!hours || minutes % 60) && minutes % 60 + 'm'].filter(Boolean).join(' ');
+  if (language === japaneseLanguage) return hours ? `${hours}時間${minutes % 60 ? `${minutes % 60}分` : ''}` : `${minutes}分`;
   return hours ? `${hours} 小时${minutes % 60 ? ` ${minutes % 60} 分钟` : ''}` : `${minutes} 分钟`;
 }

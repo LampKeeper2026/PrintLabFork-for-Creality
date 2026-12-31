@@ -1,16 +1,33 @@
-# PrintLab — Creality Hi & SolidCraft Edition
+# PrintLab — Creality & SolidCraft Edition
 
-English · [简体中文](README.zh-CN.md) · [Creality Hi Setup](docs/CREALITY_HI_SETUP.md) · [SolidCraft Workflow](docs/SOLIDCRAFT_WORKFLOW.md)
+English · [简体中文](README.zh-CN.md) · [Creality Setup](docs/CREALITY_HI_SETUP.md) · [SolidCraft Workflow](docs/SOLIDCRAFT_WORKFLOW.md)
 
-Turn an idea into something you can hold — customized for **Creality Hi (`260 × 260 × 300 mm`, `0.4 mm` nozzle, Epoxy Resin Plate, CFS / External Spool)** and **SolidCraft** parametric CAD, forked from [AFangTeam/PrintLab](https://github.com/AFangTeam/PrintLab).
+Turn an idea into something you can hold — customized for **ALL Creality printers (60+ models: Creality Hi, K1 / K1C / K1 Max / K1 SE, K2 / K2 Plus / K2 Pro / K2 SE, Ender-3 V3 / SE / KE / Plus / V4, Ender-5, CR-10 / CR-M4, Sermoon, SPARKX, and more)** and **SolidCraft** parametric CAD, forked from [AFangTeam/PrintLab](https://github.com/AFangTeam/PrintLab).
 
-> **Creality Hi & SolidCraft Edition Highlights**
-> - **Native Creality Hi backend (`printlab creality ...`):** Auto-detects Creality Print 7.x / 8.x+, active user UID & custom user filament presets, builds warning-free native Creality Print `.3mf` files centered at `(130, 130)` with strict `CrealityPrint_Slicer.dll` enum enforcement (`seam_slope_type` ∈ `{none, external, all}`), 7 material-tuned process roles (`petg_structural`, `petg_precision`, `petg_enclosure`, `pla_jig`, `pla_fast`, `tpu_flexible`, `abs_enclosure`), CAD-to-3MF volume audit (`≤ 0.5%`), and read-only LAN telemetry over Fluidd (`4408`) / Moonraker (`7125`) / Creality OS WebSocket (`9999`).
-> - **First-class SolidCraft CAD bridge (`printlab solidcraft ...` / `--engine solidcraft`):** Freezes `.sc` / `.json` / `.step` designs into verified PrintLab revisions (`v001`, `v002`, ...) with STL/STEP/3MF/GLB exports, per-body `cad_volumes.json`, and **Blender-free 4-view PNG previews** via `solidcraft-cli snapshot`.
-> - **Conversational Product Design Skill (`3D設計で進めて`):** Includes `.agents/skills/printlab-solidcraft-creality-hi/SKILL.md` combining PrintLab project/material memory, SolidCraft parametric Build-Check-Fix CAD, Creality Hi DFM tolerances, iterative test-coupon feedback, and strict `.3mf` auditing.
-> - **Full upstream compatibility & noncommercial license preservation:** All upstream Bambu Lab safety gates, tests, and attribution (`AFangTeam / 阿方 (Eric)`, **PolyForm Noncommercial License 1.0.0**) are preserved intact. See [LICENSE.md](LICENSE.md) and [NOTICE.txt](NOTICE.txt).
+## What's new in v1.2.0
 
-### Creality Hi + SolidCraft Quick Start (Windows PowerShell)
+- **All Creality Printers Supported:** Dynamically discovers **all installed Creality printer models** (60+ models in Creality Print 8.0, plus built-in factual hardware fallback specs — **zero manufacturer JSON profiles are bundled**). Select your printer model in **Settings → Connection** (`bed_y` bed-slingers & `corexy` enclosed printers).
+- **Complete Japanese UI Localization (`ja-JP`):** Full 1,220+ key Japanese UI with instant 3-way switcher (**日本語 / English / 简体中文**) in the top bar and Settings.
+- **Windows System-Tray Resident App (`Harness/tray_app.py`):** Silent console-less background server (`pythonw.exe`) with status-colored tray icon, Windows Startup auto-launch toggle, and a **large, high-DPI dark rounded right-click menu** (`Yu Gothic UI` scaled cleanly for 100%–250% displays).
+- **Windows Installer & SHA-256 Verified Auto-Updater:** Download `PrintLab-Creality-Edition-Setup-v1.2.0.exe` from [GitHub Releases](https://github.com/LampKeeper2026/PrintLab/releases/latest). When a newer version is published on GitHub, the tray app and **Settings → About** notify you and verify `SHA256SUMS.txt` before launching the upgrade installer (preserving your `Project/`, `Runtime/config.json`, `Library/`, and `Context/` data).
+- **Creality Hi & CoreXY 3D Live Monitor Upgrade:** Dedicated die-cast silver **Creality Hi** rig (with live 3.2" folding LCD readout, Epoxy Resin Plate, left purge wiper, and curved PTFE tube) plus enclosed **Creality CoreXY** rig (`K1` / `K2` / `Sermoon` / `Ender-5`), live Moonraker `.3mf` & `exclude_object` **layer-by-layer progress clipping**, decoupled centered build table, **middle-mouse wheel-click drag pan**, and selectable **Standard / CAD** mouse control mode.
+- **1-Click Audited `.3mf` Handoff to Creality Print:** Opens audited `.3mf` plates directly in Creality Print for visual inspection and manual slicing (never auto-prints).
+
+### Legal & License Notice (Important)
+
+- **License:** **PolyForm Noncommercial License 1.0.0** (see [LICENSE.md](LICENSE.md) and [NOTICE.txt](NOTICE.txt)). Free for **personal, educational, research, and noncommercial DIY use**. Commercial use or commercial redistribution requires separate permission from the upstream copyright holder (**AFangTeam / 阿方 (Eric)**).
+- **Upstream Attribution:** Fork of [AFangTeam/PrintLab](https://github.com/AFangTeam/PrintLab) — `Required Notice: Copyright (c) 2026 AFangTeam / 阿方 (Eric)` and `Required Notice: PrintLab — https://github.com/AFangTeam/PrintLab` are preserved intact.
+- **No Proprietary Bundling:** This repository and Windows installer do **not** bundle Creality Print, Bambu Studio, SolidCraft binaries, or manufacturer printer profile JSON files. Third-party tools are detected locally from the user's own installation.
+- **Trademark Disclaimer:** *Creality*, *Creality Hi*, *K1*, *K2*, *Ender*, *CR*, *Sermoon*, *SPARKX*, *Creality Print*, *Bambu Lab*, *Bambu Studio*, and *SolidCraft* are trademarks of their respective owners. This community fork is unofficial and is not affiliated with, sponsored by, or endorsed by Creality, Bambu Lab, SolidCraft, or AFangTeam.
+
+### Quick Start (Windows Installer or Source)
+
+**Option A — Windows Installer (Recommended, no Node.js required):**
+1. Download `PrintLab-Creality-Edition-Setup-v1.2.0.exe` from [Latest Release](https://github.com/LampKeeper2026/PrintLab/releases/latest) (Python 3.11+ required on first run).
+2. Run the installer (per-user install under `%LOCALAPPDATA%\Programs\PrintLab Studio`, no admin rights needed).
+3. Launch **PrintLab Studio** from the Start Menu or system tray icon.
+
+**Option B — From Source (PowerShell):**
 
 ```powershell
 # 1. Install PrintLab venv & Studio UI
@@ -19,11 +36,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
 # 2. Verify Creality Print 7.x/8.x, SolidCraft CLI, and custom filaments
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Harness\bin\printlab.ps1 creality doctor
 
-# 3. Initialize workspace for Creality Hi (add --host 192.168.x.y for LAN Fluidd/WS telemetry)
+# 3. Initialize workspace (add --host 192.168.1.100 for LAN Fluidd/Moonraker/WS telemetry)
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Harness\bin\printlab.ps1 creality init-device --bed-type "Epoxy Resin Plate" --nozzle 0.4
 
-# 4. Start PrintLab Studio web workbench (http://127.0.0.1:8018)
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
+# 4. Launch PrintLab Studio Windows System-Tray App (http://127.0.0.1:8018)
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_tray.ps1
 ```
 
 In your AI coding agent (Antigravity / Codex / Claude Code), say **`「3D設計で進めて」`** to invoke the end-to-end **PrintLab + SolidCraft + Creality Hi** design workflow.

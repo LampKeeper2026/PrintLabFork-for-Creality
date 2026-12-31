@@ -9,16 +9,20 @@ from . import core, platforms, workspace
 
 
 def is_creality_model(value):
-    return model_id(value) == 'CREALITY HI'
+    mid = model_id(value)
+    return mid.startswith('CREALITY ') or mid.startswith('SPARKX ')
 
 
 def single_nozzle_model(value):
     """Models whose single-nozzle official slices are covered by the offline matrix."""
-    return model_id(value) in {'A1', 'A1 MINI', 'P1S', 'P2S', 'X1 CARBON', 'CREALITY HI'}
+    mid = model_id(value)
+    return mid in {'A1', 'A1 MINI', 'P1S', 'P2S', 'X1 CARBON'} or is_creality_model(mid)
 
 
 def model_id(value):
     name = str(value or '').strip().upper().removeprefix('BAMBU LAB ').strip()
+    if name.startswith('SPARKX '):
+        return name
     if name.startswith('CREALITY '):
         name = name.removeprefix('CREALITY ').strip()
         if name in {'HI', 'HI COMBO'}:
@@ -31,6 +35,7 @@ def model_id(value):
         'HI COMBO': 'CREALITY HI',
         'CREALITY_HI': 'CREALITY HI',
         'CREALITY HI COMBO': 'CREALITY HI',
+        'F018': 'CREALITY HI',
     }.get(name, name)
 
 

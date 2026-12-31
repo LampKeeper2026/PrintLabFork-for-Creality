@@ -802,10 +802,48 @@ button.chip:hover,button.chip[aria-pressed=true]{color:var(--accent);border-colo
   cursor: pointer;
 }
 .language-setting { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin:16px 0 }
-:lang(en-GB) .sidebar :is(nav a,.native-nav) { white-space:nowrap; letter-spacing:0; font-size:12px }
+:lang(en-GB) .sidebar :is(nav a,.native-nav),
+:lang(ja-JP) .sidebar :is(nav a,.native-nav) { white-space:nowrap; letter-spacing:0; font-size:11.5px }
+.text-link { white-space:nowrap; flex-shrink:0 }
+.project-actions { flex-shrink:0 }
+.model-stage-bottom > span { min-width:0 }
 @media(max-width:760px){
-  :lang(en-GB) .sidebar :is(nav a,.native-nav) { font-size:10.5px }
+  :lang(en-GB) .sidebar :is(nav a,.native-nav),
+  :lang(ja-JP) .sidebar :is(nav a,.native-nav) { font-size:10px }
 }
+
+.creality-plates { display:grid; gap:10px; margin:8px 0 14px }
+.creality-plates-panel { margin-bottom:20px }
+.creality-plates-panel h3 { margin:0 0 8px }
+.creality-plates-note { margin:0; font-size:12.5px; line-height:1.5 }
+.creality-plate-list { display:grid; gap:10px }
+.creality-plates:not(.compact) .creality-plate-list { grid-template-columns:repeat(auto-fill,minmax(290px,1fr)) }
+.creality-plate-card { display:grid; gap:8px; padding:12px 13px; border-radius:12px; border:1px solid var(--line); background:color-mix(in srgb,var(--stage) 58%,transparent) }
+.creality-plate-head { display:flex; align-items:flex-start; justify-content:space-between; gap:8px }
+.creality-plate-head strong { font-size:12.5px; line-height:1.35; word-break:break-all }
+.creality-badge-ok,.creality-badge-err { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; font-size:11px; font-weight:600; padding:2px 7px; border-radius:999px; flex:none }
+.creality-badge-ok { background:color-mix(in srgb,#36ba80 18%,transparent); color:#36ba80 }
+.creality-badge-err { background:color-mix(in srgb,#e05a47 18%,transparent); color:#e05a47 }
+.creality-plate-meta { display:flex; flex-wrap:wrap; gap:5px; font-size:11.5px; color:var(--muted) }
+.creality-plate-meta span { padding:2px 7px; border-radius:6px; background:var(--faint); border:1px solid var(--line) }
+.creality-plate-thumb { display:block; border-radius:8px; overflow:hidden; border:1px solid var(--line); background:#fff }
+.creality-plate-thumb img { display:block; width:100%; height:auto; max-height:145px; object-fit:contain }
+.creality-plate-actions { display:flex; flex-wrap:wrap; gap:7px }
+.creality-plate-actions .button { font-size:12px; padding:6px 10px; height:auto; gap:6px }
+.creality-lan-box { display:grid; gap:8px; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:var(--faint) }
+.creality-lan-status { display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--text) }
+.creality-lan-form { display:flex; gap:8px; flex-wrap:wrap }
+.creality-lan-form input { flex:1; min-width:170px; padding:7px 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel-solid,var(--panel)); color:var(--text); font-size:13px }
+.creality-lan-form button { padding:7px 12px; border-radius:8px; background:var(--accent-soft); color:var(--accent); font-size:12.5px; font-weight:600; cursor:pointer }
+.creality-lan-form button:hover { background:color-mix(in srgb,var(--accent) 24%,transparent) }
+.creality-detect-row { display:flex; align-items:center; flex-wrap:wrap; gap:6px; font-size:12px; color:var(--muted) }
+.creality-detect-pill { padding:4px 9px; border-radius:999px; border:1px solid var(--line); background:var(--panel-solid,var(--panel)); color:var(--accent); font-size:11.5px; cursor:pointer }
+.creality-detect-pill:hover { background:var(--accent-soft) }
+.creality-feedback { margin:0; font-size:12.5px; color:#36ba80 }
+.creality-optional-card summary { cursor:pointer; display:flex; align-items:center; gap:8px; flex-wrap:wrap; list-style:none }
+.creality-optional-card summary::-webkit-details-marker { display:none }
+.info-actions :is(a,button) { display:inline-flex; align-items:center; gap:6px }
+.filament-dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-left:6px; vertical-align:middle; box-shadow:0 0 0 1px rgba(255,255,255,0.35) }
 
 .drawer .modal {display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
 .settings-scroll {min-height:0;display:flex;flex-direction:column;flex:1}
