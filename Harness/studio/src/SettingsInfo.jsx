@@ -12,7 +12,7 @@ const credits = [
 ].map(([name, license]) => ({name, license}));
 
 export function useSettingsInfo(open) {
-  const [info, setInfo] = useState({version:'1.2.1', edition:'Creality & SolidCraft Edition'});
+  const [info, setInfo] = useState({version:'1.2.2', edition:'Creality & SolidCraft Edition'});
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();

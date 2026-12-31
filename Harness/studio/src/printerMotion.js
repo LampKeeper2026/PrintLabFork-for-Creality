@@ -13,11 +13,17 @@ export function drawing(machine={}, model=''){
     ...tool, offset:tool.offset_mm || [(i-(tools.length-1)/2)*spacing,0],
   }));
   const rawModel = String(model || machine.model || '');
-  const isCrealityHi=/creality\s*hi/i.test(rawModel);
-  const isCrealityCoreXY=/creality/i.test(rawModel) && /(k1|k2|k3|sermoon|ender[- ]?5|gs-|z2|mbox)/i.test(rawModel);
+  const isCreality = /creality/i.test(rawModel);
+  const isCrealityHi = /creality\s*hi/i.test(rawModel);
+  const isCrealityCoreXY = isCreality && /(k1|k2|k3|sermoon|ender[- ]?5|gs-|z2|mbox)/i.test(rawModel);
+  const isCrealityK2 = isCreality && /(k2|k3)/i.test(rawModel);
+  const isCrealityBedSlinger = isCreality && !isCrealityHi && !isCrealityCoreXY;
   return {width,depth,height,span,unit,cx,cy,tools:mounts,bedMoves:machine.kinematics==='bed_y',
+    isCreality,
     isCrealityHi,
     isCrealityCoreXY,
+    isCrealityK2,
+    isCrealityBedSlinger,
     modelName: rawModel,
     outline:bed?.outline||[[ox,oy],[ox+width,oy],[ox+width,oy+depth],[ox,oy+depth]],
     local:(x,y,z)=>[x-cx,z,cy-y]};

@@ -39,12 +39,40 @@ function scanMaterial(light){
   });
 }
 
+function makeInfillCapTexture(solidColor){
+  const c=document.createElement('canvas');
+  c.width=c.height=256;
+  const ctx=c.getContext('2d');
+  const bright=solidColor.clone().offsetHSL(0,0.03,0.11);
+  const dark=solidColor.clone().offsetHSL(0,0.02,-0.06);
+  ctx.fillStyle='#'+bright.getHexString();
+  ctx.fillRect(0,0,256,256);
+  // Subtle crisp slicer rectilinear hatching so the live cut looks like a real print cross-section.
+  ctx.strokeStyle='#'+dark.getHexString();
+  ctx.globalAlpha=0.22;
+  ctx.lineWidth=3;
+  for(let i=-256;i<512;i+=16){
+    ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i+256,256);ctx.stroke();
+  }
+  ctx.globalAlpha=0.10;
+  ctx.lineWidth=2;
+  for(let i=-256;i<512;i+=32){
+    ctx.beginPath();ctx.moveTo(i+256,0);ctx.lineTo(i,256);ctx.stroke();
+  }
+  const tex=new T.CanvasTexture(c);
+  tex.colorSpace=T.SRGBColorSpace;
+  tex.wrapS=tex.wrapT=T.RepeatWrapping;
+  tex.repeat.set(6,6);
+  return tex;
+}
+
 function attachPlate(model, rig, layout, light, known, initialColor){
   const {cx,cy,width,depth,height,local}=layout;
   const lower = new T.Plane(new T.Vector3(0,-1,0),0);
   const upper = new T.Plane(new T.Vector3(0,1,0),0);
   const assembly = new T.Group();
-  assembly.position.set(-cx,0,cy);
+  // Lift assembly slightly above build plate (plate sits <= 0) to guarantee zero coplanar z-fighting.
+  assembly.position.set(-cx,0.14,cy);
   assembly.scale.setScalar(1000);
   assembly.add(model);
   const bounds = new T.Box3().setFromObject(assembly,true);
@@ -56,50 +84,94 @@ function attachPlate(model, rig, layout, light, known, initialColor){
   model.traverse(mesh=>{if(mesh.isMesh)meshes.push(mesh)});
   const scan=scanMaterial(light),outlines=[];
   const solidColor=new T.Color(initialColor||'#FF7A00');
-  const ghostColor=new T.Color(light?0x58796d:0xb9cad1);
+  const ghostColor=new T.Color(light?0x58796d:0xa7bec9);
+  const capTex=makeInfillCapTexture(solidColor);
+  const capW=Math.max(4,bounds.max.x-bounds.min.x+8);
+  const capD=Math.max(4,bounds.max.z-bounds.min.z+8);
+  const capCx=(bounds.min.x+bounds.max.x)/2;
+  const capCz=(bounds.min.z+bounds.max.z)/2;
+
+  const stencilBackMat=new T.MeshBasicMaterial({
+    depthWrite:false,depthTest:false,colorWrite:false,side:T.BackSide,
+    stencilWrite:true,stencilFunc:T.AlwaysStencilFunc,
+    stencilFail:T.IncrementWrapStencilOp,stencilZFail:T.IncrementWrapStencilOp,stencilZPass:T.IncrementWrapStencilOp,
+    clippingPlanes:[lower],
+  });
+  const stencilFrontMat=new T.MeshBasicMaterial({
+    depthWrite:false,depthTest:false,colorWrite:false,side:T.FrontSide,
+    stencilWrite:true,stencilFunc:T.AlwaysStencilFunc,
+    stencilFail:T.DecrementWrapStencilOp,stencilZFail:T.DecrementWrapStencilOp,stencilZPass:T.DecrementWrapStencilOp,
+    clippingPlanes:[lower],
+  });
 
   const parts=meshes.map(mesh=>{
-    if(!mesh.geometry.getAttribute('normal'))mesh.geometry.computeVertexNormals();
+    const hadNormals=!!mesh.geometry.getAttribute('normal');
+    if(!hadNormals)mesh.geometry.computeVertexNormals();
     mesh.castShadow=true;
     mesh.receiveShadow=true;
-    if(layout.isCrealityHi){
+    mesh.renderOrder=1;
+    if(layout.isCreality){
       mesh.material=new T.MeshStandardMaterial({
-        color:solidColor.clone(),roughness:0.36,metalness:0.05,
-        clippingPlanes:[lower],clipShadows:true,side:T.DoubleSide,
+        color:solidColor.clone(),roughness:0.38,metalness:0.04,
+        flatShading:!hadNormals,
+        clippingPlanes:[lower],clipShadows:true,side:T.FrontSide,
       });
     }else{
       [mesh.material].flat().forEach(mat=>{
-        mat.clippingPlanes=[lower];mat.clipShadows=true;mat.side=T.DoubleSide;mat.needsUpdate=true;
+        mat.clippingPlanes=[lower];mat.clipShadows=true;mat.side=T.FrontSide;mat.needsUpdate=true;
       });
     }
+    const stencilBack=new T.Mesh(mesh.geometry,stencilBackMat);
+    const stencilFront=new T.Mesh(mesh.geometry,stencilFrontMat);
+    stencilBack.renderOrder=0;stencilFront.renderOrder=0;
+    stencilBack.frustumCulled=stencilFront.frustumCulled=false;
+    stencilBack.matrixAutoUpdate=stencilFront.matrixAutoUpdate=true;
+    stencilBack.position.copy(mesh.position);stencilBack.quaternion.copy(mesh.quaternion);stencilBack.scale.copy(mesh.scale);
+    stencilFront.position.copy(mesh.position);stencilFront.quaternion.copy(mesh.quaternion);stencilFront.scale.copy(mesh.scale);
+
     const ghost=mesh.clone(false);
-    ghost.castShadow=false;ghost.receiveShadow=false;
+    ghost.castShadow=false;ghost.receiveShadow=false;ghost.renderOrder=4;
     ghost.material=new T.MeshStandardMaterial({
-      flatShading:!mesh.geometry.getAttribute('normal'),color:ghostColor,
+      flatShading:!hadNormals,color:ghostColor,
       roughness:0.65,metalness:0.02,
-      clippingPlanes:[upper],transparent:true,opacity:light?.28:.20,side:T.DoubleSide,depthWrite:false
+      clippingPlanes:[upper],transparent:true,opacity:light?.22:.14,side:T.FrontSide,depthWrite:false,
     });
     let ghostEdge=null;
-    if(layout.isCrealityHi){
+    if(layout.isCreality){
       const vc=mesh.geometry.index?.count||mesh.geometry.attributes.position.count;
-      if(vc<=400000){
+      if(vc<=450000){
         ghostEdge=new T.LineSegments(
-          new T.EdgesGeometry(mesh.geometry,28),
+          new T.EdgesGeometry(mesh.geometry,32),
           new T.LineBasicMaterial({
-            color:light?0x1f5f4e:0x8be2c4,transparent:true,opacity:0.42,
+            color:light?0x1f5f4e:0x8be2c4,transparent:true,opacity:0.28,
             clippingPlanes:[upper],depthWrite:false,
           })
         );
-        ghostEdge.renderOrder=3;
+        ghostEdge.renderOrder=5;
         ghost.add(ghostEdge);
       }
     }
     const xray=mesh.clone(false);
     xray.castShadow=false;xray.receiveShadow=false;
     xray.material=scan;xray.renderOrder=4;xray.visible=false;
-    mesh.parent.add(ghost,xray);
-    return {mesh,ghost,ghostEdge,xray};
+    mesh.parent.add(stencilBack,stencilFront,ghost,xray);
+    return {mesh,stencilBack,stencilFront,ghost,ghostEdge,xray};
   });
+
+  // Solid cross-section cap plane rendered strictly through non-zero stencil pixels.
+  const capMat=new T.MeshStandardMaterial({
+    map:capTex,color:0xffffff,roughness:0.55,metalness:0.02,side:T.FrontSide,
+    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
+    stencilWrite:true,stencilRef:0,stencilFunc:T.NotEqualStencilFunc,
+    stencilFail:T.KeepStencilOp,stencilZFail:T.ReplaceStencilOp,stencilZPass:T.ReplaceStencilOp,
+  });
+  const cap=new T.Mesh(new T.PlaneGeometry(capW,capD),capMat);
+  cap.rotation.x=-Math.PI/2;
+  cap.position.set(capCx,0,capCz);
+  cap.renderOrder=2;
+  cap.receiveShadow=true;
+  cap.visible=false;
+  rig.bed.add(cap);
   rig.bed.add(assembly);
   function lines(color,opacity,order){
     const line=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({
@@ -141,19 +213,32 @@ function attachPlate(model, rig, layout, light, known, initialColor){
         xray.add(edge);outlines.push(edge);
       }
     }
-    parts.forEach(({mesh,ghost,xray})=>{
+    const showCap=!enabled && capActive;
+    parts.forEach(({mesh,stencilBack,stencilFront,ghost,xray})=>{
       mesh.visible=ghost.visible=!enabled;
+      stencilBack.visible=stencilFront.visible=showCap;
       xray.visible=enabled;
     });
+    cap.visible=showCap;
     inner.visible=supports.visible=enabled;
   }
+  let capActive=false;
   function update(job,state){
     const done=['FINISH','COMPLETED','AWAITING_PLATE_CLEAR'].includes(state);
     const cut=done?null:job?.height_mm;
     const key=[job?.layer,cut,done,job?.segments?.length,job?.interior?.length].join('/');
     if(lastLayer===key)return false;
     lastLayer=key;
-    lower.constant=cut??(bounds.max.y+5);upper.constant=-lower.constant;
+    const worldCut=cut==null?(bounds.max.y+5):(cut+0.14);
+    lower.constant=worldCut;
+    // Slight gap prevents coplanar z-fighting between solid cut cap and ghost bottom.
+    upper.constant=-(worldCut+0.06);
+    capActive=cut!=null && cut>0.05 && cut<(bounds.max.y-0.14);
+    cap.position.y=worldCut;
+    cap.visible=!transparent && capActive;
+    parts.forEach(({stencilBack,stencilFront})=>{
+      stencilBack.visible=stencilFront.visible=!transparent && capActive;
+    });
     const rows=cut==null?[]:job.segments||[];
     setLines(path,rows.filter(seg=>seg[6]!==0),.14);
     setLines(inner,(job.interior||[]).filter(s=>s[6]===2));
@@ -185,7 +270,7 @@ function attachPlate(model, rig, layout, light, known, initialColor){
 function createStage(host,light,machine,modelName,onFailure){
   const layout=drawing(machine, modelName);
   const {span,depth,height,unit}=layout;
-  const renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});
+  const renderer=new T.WebGLRenderer({antialias:true,alpha:true,stencil:true,powerPreference:'low-power'});
   const canvas=renderer.domElement;
   renderer.setClearColor(0,0);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.65));
@@ -273,6 +358,7 @@ function createStage(host,light,machine,modelName,onFailure){
         progress: current.progress,
         nozzle: current.temperatures?.nozzle,
         bed: current.temperatures?.bed,
+        color: current.job?.color,
       });
       const angle=rig.effects(active,clock,cutY,bounds,step?.kind||source==='sweep');
       canvas.dataset.radar=angle?.toFixed(5)??'';
@@ -301,8 +387,11 @@ function createStage(host,light,machine,modelName,onFailure){
       const extent=Math.max(size.x,size.y,size.z,span*.12);
       distance=extent*3.23;
     }else if(layout.isCrealityHi){
-      controls.target.set(0,height*.35,10*unit);
-      distance=Math.max(span*3.52,(height+75*unit)*2.68,depth*3.95);
+      controls.target.set(16*unit,height*.46,6*unit);
+      distance=Math.max(span*3.85,(height+145*unit)*2.95,depth*4.2);
+    }else if(layout.isCrealityBedSlinger){
+      controls.target.set(12*unit,height*.44,4*unit);
+      distance=Math.max(span*3.65,(height+130*unit)*2.80,depth*4.0);
     }else{
       controls.target.set(0,height*.41,0);
       distance=Math.max(span*3.14,(height+65*unit)*2.41,depth*(layout.bedMoves?3.65:3.08));
