@@ -3,7 +3,7 @@ import {ExternalLink, LockKeyhole, RefreshCw, Wifi} from 'lucide-react';
 import {t as tr} from './i18n.js';
 import {post} from './StudioViews.jsx';
 
-const repository = 'https://github.com/LampKeeper2026/PrintLab';
+const repository = 'https://github.com/LampKeeper2026/PrintLabFork-for-Creality';
 const upstreamRepository = 'https://github.com/AFangTeam/PrintLab';
 const credits = [
   ['SolidCraft', 'Apache-2.0 / MIT'], ['Creality Print', 'AGPL-3.0'],

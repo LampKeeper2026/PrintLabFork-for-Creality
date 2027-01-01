@@ -12,7 +12,7 @@
 
 #define MyAppName "PrintLab Studio"
 #define MyAppPublisher "LampKeeper2026 (Community fork of AFangTeam/PrintLab)"
-#define MyAppURL "https://github.com/LampKeeper2026/PrintLab"
+#define MyAppURL "https://github.com/LampKeeper2026/PrintLabFork-for-Creality"
 #define MyAppExeName "PrintLab_Tray.vbs"
 
 [Setup]

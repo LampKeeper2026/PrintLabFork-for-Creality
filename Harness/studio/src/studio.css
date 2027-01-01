@@ -771,6 +771,13 @@ button.chip:hover,button.chip[aria-pressed=true]{color:var(--accent);border-colo
 .model-info h3{margin:20px 0 10px;font-size:15px}
 .tag-strip .chip[data-ai=false],.tag-editor .chip[data-ai=false]{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
 .model-card>button:focus-visible{outline-offset:0;border-radius:14px}
+.model-scope-filters{margin:-6px 0 16px}
+.model-manual-note{margin:-6px 0 16px;font-size:13px}
+.model-load-more{display:flex;align-items:center;justify-content:center;gap:14px;margin:22px 0 8px}
+.model-status-pill.status-printing,.model-status-pill.status-paused{background:color-mix(in srgb,#36ba80 22%,rgba(12,18,16,.88));color:#7ff0bc}
+.model-status-pill.status-failed{background:color-mix(in srgb,#e05a47 26%,rgba(28,12,12,.9));color:#ffb4a8}
+.model-status-pill.status-cancelled,.model-status-pill.status-unresolved{background:color-mix(in srgb,#f59e0b 20%,rgba(24,18,10,.88));color:#ffd68a}
+.manual-card .plinth span i{background:#36ba80}
 .mobile-brand{display:none}
 @media(max-width:640px){
  .monitor-shell .sidebar{inset:auto 0 0;width:100%;height:calc(65px + env(safe-area-inset-bottom));padding:4px 6px calc(4px + env(safe-area-inset-bottom));transform:none;display:flex;flex-direction:row;align-items:center;gap:4px;border-top:1px solid var(--line);background:var(--sidebar)}
@@ -826,8 +833,8 @@ button.chip:hover,button.chip[aria-pressed=true]{color:var(--accent);border-colo
 .creality-badge-err { background:color-mix(in srgb,#e05a47 18%,transparent); color:#e05a47 }
 .creality-plate-meta { display:flex; flex-wrap:wrap; gap:5px; font-size:11.5px; color:var(--muted) }
 .creality-plate-meta span { padding:2px 7px; border-radius:6px; background:var(--faint); border:1px solid var(--line) }
-.creality-plate-thumb { display:block; border-radius:8px; overflow:hidden; border:1px solid var(--line); background:#fff }
-.creality-plate-thumb img { display:block; width:100%; height:auto; max-height:145px; object-fit:contain }
+.creality-plate-thumb { display:block; border-radius:8px; overflow:hidden; border:1px solid var(--line); background:#12161b }
+.creality-plate-thumb img { display:block; width:100%; height:auto; aspect-ratio:960 / 560; max-height:240px; object-fit:contain }
 .creality-plate-actions { display:flex; flex-wrap:wrap; gap:7px }
 .creality-plate-actions .button { font-size:12px; padding:6px 10px; height:auto; gap:6px }
 .creality-lan-box { display:grid; gap:8px; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:var(--faint) }
@@ -874,4 +881,152 @@ button.chip:hover,button.chip[aria-pressed=true]{color:var(--accent);border-colo
   .drawer .modal {padding-top:18px}
   .about-stack {gap:8px}
   .info-card {padding:13px 17px;gap:6px}
+}
+
+/* Manual printed checkbox & filament usage badge */
+.printed-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--faint);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: none;
+  transition: background 0.14s, border-color 0.14s, color 0.14s, opacity 0.14s;
+}
+.printed-check:hover:not(:disabled) {
+  color: var(--text);
+  border-color: color-mix(in srgb, #36ba80 55%, var(--line));
+  background: color-mix(in srgb, #36ba80 10%, var(--faint));
+}
+.printed-check:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.printed-check:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.printed-check-box {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1.5px solid color-mix(in srgb, var(--muted) 75%, transparent);
+  background: transparent;
+  display: inline-grid;
+  place-items: center;
+  color: #071911;
+  flex: none;
+  transition: background 0.14s, border-color 0.14s;
+}
+.printed-check.is-checked {
+  color: #62e3a8;
+  border-color: color-mix(in srgb, #36ba80 55%, transparent);
+  background: color-mix(in srgb, #36ba80 16%, transparent);
+}
+.printed-check.is-checked .printed-check-box {
+  background: #36ba80;
+  border-color: #36ba80;
+}
+:root[data-theme='light'] .printed-check.is-checked {
+  color: #166e47;
+  background: color-mix(in srgb, #36ba80 15%, transparent);
+}
+:root[data-theme='light'] .printed-check.is-checked .printed-check-box {
+  color: #fff;
+  background: #1f8a58;
+  border-color: #1f8a58;
+}
+.printed-check.is-compact {
+  height: 26px;
+  padding: 0 8px 0 6px;
+  gap: 5px;
+  font-size: 10.5px;
+}
+.work.is-printed {
+  border-color: color-mix(in srgb, #36ba80 48%, transparent);
+  box-shadow: var(--shade), inset 3px 0 0 #36ba80;
+}
+.work-filament {
+  grid-column: 1/-1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+  margin-top: 2px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #f5b951;
+  background: color-mix(in srgb, #f59e0b 11%, transparent);
+  border: 1px solid color-mix(in srgb, #f59e0b 32%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme='light'] .work-filament {
+  color: #9e5600;
+}
+.work-filament-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--text) 28%, transparent);
+  flex: none;
+}
+.work-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 8px 6px;
+}
+.work-footer .tag-strip {
+  padding: 0;
+  flex: 1;
+  min-width: 0;
+}
+.work-footer .printed-check {
+  margin-left: auto;
+}
+.rows .work-footer {
+  padding: 4px 8px 2px;
+}
+.creality-plate-head-right {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  flex: none;
+}
+.creality-plate-meta .creality-plate-filament {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #f5b951;
+  border-color: color-mix(in srgb, #f59e0b 34%, transparent);
+  background: color-mix(in srgb, #f59e0b 10%, transparent);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme='light'] .creality-plate-meta .creality-plate-filament {
+  color: #9e5600;
+}
+.creality-plate-meta .creality-plate-opt {
+  color: #93c5fd;
+  border-color: color-mix(in srgb, #3d9ad1 40%, transparent);
+  background: color-mix(in srgb, #3d9ad1 12%, transparent);
+  font-weight: 600;
+}
+:root[data-theme='light'] .creality-plate-meta .creality-plate-opt {
+  color: #1e6fa0;
 }

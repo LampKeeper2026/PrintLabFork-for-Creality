@@ -1,55 +1,55 @@
-# Final manufacturing review
+# 最終製造レビュー
 
-The filename is retained for existing links. Apply this template to the actual supported printer; mark hardware-specific items not applicable with a reason.
+ファイル名は既存リンク維持のため残しています。実際に使用する対応プリンターへ本テンプレートを適用し、該当しないハードウェア固有項目は理由を添えて「対象外」としてください。
 
-- Date, project, design revision, input 3MF/slice task and hashes:
-- Confirmed purpose, protected geometry, appearance and material requirements:
-- Actual printer, available materials, feeding setup and observation time:
-- Review status: not started / needs changes / accepted within stated limits:
+- 日付・プロジェクト・設計リビジョン・入力 3MF／スライスタスクとハッシュ：
+- 確定済みの用途・保護形状・外観・材料要件：
+- 実機・利用可能な材料・給紙構成・確認日時：
+- レビュー状態：未着手 / 要修正 / 記載条件付きで承認：
 
-## Alternatives
+## 代替案の比較
 
-| Item | Adopted or declined, with reason | Quality/reliability benefit | Total time/material cost | Evidence and uncertainty |
+| 項目 | 採用／不採用と理由 | 品質・信頼性上の利点 | 時間／材料コスト | 証跡と不確実性 |
 | --- | --- | --- | --- | --- |
-| Orientation, layer direction and functional strength | | | | |
-| Support coverage, contact and removal access | | | | |
-| Part/plate splits and material changes | | | | |
-| Nozzle/feeder roles, where supported | | | | |
-| Layer height, walls, seams and necessary calibration | | | | |
+| 造形向き・積層方向・機能強度 | | | | |
+| サポート範囲・接触・除去性 | | | | |
+| パーツ／プレート分割と材料変更 | | | | |
+| ノズル／給紙役割分担（対応機のみ） | | | | |
+| 層高・壁数・シーム・必要なキャリブレーション | | | | |
 
-## Print-time assessment
+## 印刷時間の評価
 
-- Main time costs and evidence from the actual slice/toolpath:
-- Available hardware/material/process alternatives worth comparing:
-- Interfaces, strength, handling and surface requirements that must remain:
+- 主な所要時間要因と実スライス／ツールパス上の根拠：
+- 比較する価値のある機材／材料／プロセスの代替案：
+- 維持すべきインターフェース・強度・取り扱い性・表面要件：
 
-| Baseline/candidate | Project/slice evidence and hash | Time per plate and total | Main/support/purge material | Plate changes, waiting and post-processing | Quality tradeoff and decision |
+| 基準案／候補案 | プロジェクト／スライス証跡とハッシュ | プレート別／合計時間 | 本体／サポート／パージ材料 | プレート交換・待機・後処理 | 品質トレードオフと判断 |
 | --- | --- | --- | --- | --- | --- |
-| Baseline | | | | Unknown time is not zero | |
-| Promising alternative, or reason none is useful | | | | | |
+| 基準案 | | | | 不明な時間は 0 にしないこと | |
+| 有望な代替案（なければ理由） | | | | | |
 
-- Selected alternative and expected savings; reasons for declining others:
-- Conversion from diagnostic slice to a formal checked package:
-- Estimates versus measured print time; unverified handling and physical quality:
+- 採用案と期待削減量／不採用案の理由：
+- 診断用スライスから正式検査済みパッケージへの移行：
+- 見積時間 vs 実測時間／未検証の取り扱い性・実物品質：
 
-## Final sliced package
+## 最終スライスパッケージ
 
-- Material brand/series/color/product identifier and actual supply evidence:
-- Object/support/interface assignments and compatibility evidence:
-- Physical nozzle/feeder mapping, plate, layer preview and material usage:
-- Support and tool removal access; bridge endpoints and spans:
-- Required user decision that would materially change the goal, if any:
-- Source, geometry-only 3MF, editable slicer project and sliced package identified separately:
+- 材料ブランド／シリーズ／色／型番と実際の供給証跡：
+- 本体／サポート／界面の材料割当と互換性根拠：
+- 物理ノズル／給紙マッピング・プレート・レイヤープレビュー・使用量：
+- サポート／工具の除去スペース・ブリッジの端点とスパン：
+- 目標を大きく変えるユーザー判断が必要な場合の内容：
+- ソース・形状のみ 3MF・編集可能スライサープロジェクト・スライス済みパッケージの区別：
 
-## Optional multi-feeder or multi-nozzle checks
+## 任意：マルチ給紙／マルチノズル確認
 
-- Installed connections, mappings and observation time:
-- Available slots, selected spools, material profile identities and remaining-supply evidence:
-- Reason for using or declining specialized support contact material:
-- Object/support/interface → material profile → logical nozzle → physical/firmware extruder → feeder slot or external spool:
-- Actual comparison of surface quality, support removal, reliability, time and waste:
-- Device diagnostics, required connection mode, sending-route verification and remaining uncertainty:
+- 装着済み接続・マッピング・確認日時：
+- 利用可能スロット・選択スプール・材料プロファイル・残量根拠：
+- 専用サポート接触材を使用／不使用とする理由：
+- 本体／サポート／界面 → 材料プロファイル → 論理ノズル → 物理エクストルーダー → 給紙スロット／外部スプール：
+- 表面品質・サポート剥離性・信頼性・時間・廃棄量の実比較：
+- 機器診断・必要接続モード・送信経路確認と残る不確実性：
 
-A material family label, a dedicated-support profile and the physical spool identity are separate facts. Check flexible-material compatibility and feeding routes using this machine's and material's instructions. Unsupported hardware features are not assumed.
+材料系統ラベル・専用サポートプロファイル・物理スプール ID はそれぞれ別の事実です。軟質素材の対応状況と給紙経路は各機器・材料の仕様を確認し、非対応機能を前提にしないこと。
 
-The template's existence does not establish a completed review. Review does not authorize printing: the specific package still requires current approval, plate-clear evidence, fresh readiness checks and single-dispatch handling.
+テンプレートの存在はレビュー完了を意味しません。またレビュー完了は印刷承認ではなく、対象パッケージに対する最新承認・プレート空置確認・直前準備チェック・単発ディスパッチが別途必要です。

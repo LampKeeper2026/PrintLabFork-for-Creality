@@ -35,6 +35,7 @@
 
 /* Header */
 .aloc-header {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -165,42 +166,89 @@
   white-space: nowrap;
 }
 
-/* Category legend */
+/* Category legend (interactive bulk show/hide buttons) */
 .aloc-legend {
   position: absolute;
   top: 42px;
   left: 10px;
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  padding: 4px 9px;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px 5px;
   border-radius: 999px;
   background: var(--aloc-glass);
   border: 1px solid var(--aloc-glass-border);
   backdrop-filter: blur(6px);
   font-size: 10px;
   color: var(--aloc-muted);
-  pointer-events: none;
-  z-index: 3;
+  pointer-events: auto;
+  max-width: calc(100% - 20px);
+  z-index: 4;
 }
 
-.aloc-legend-item {
+.aloc-legend-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--aloc-ink);
+  font-size: 10px;
+  font-weight: 500;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s, opacity 0.14s, border-color 0.14s;
 }
 
-.aloc-legend-item i {
+.aloc-legend-btn:hover {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: var(--aloc-glass-border);
+}
+
+.aloc-theme-light .aloc-legend-btn:hover,
+:root[data-theme='light'] .aloc-legend-btn:hover {
+  background: rgba(30, 48, 38, 0.08);
+}
+
+.aloc-legend-btn.state-some {
+  border-style: dashed;
+  border-color: var(--aloc-glass-border);
+}
+
+.aloc-legend-btn.state-none {
+  color: var(--aloc-muted);
+  opacity: 0.56;
+}
+
+.aloc-legend-btn i {
   display: inline-block;
   width: 7px;
   height: 7px;
   border-radius: 2px;
 }
 
-.aloc-legend-item i.is-enc { background: var(--aloc-enc); }
-.aloc-legend-item i.is-stand { background: var(--aloc-stand); }
-.aloc-legend-item i.is-jig { background: var(--aloc-jig); }
+.aloc-legend-btn i.is-enc { background: var(--aloc-enc); }
+.aloc-legend-btn i.is-stand { background: var(--aloc-stand); }
+.aloc-legend-btn i.is-jig { background: var(--aloc-jig); }
+
+.aloc-legend-reset {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--aloc-enc) 55%, transparent);
+  background: color-mix(in srgb, var(--aloc-enc) 18%, transparent);
+  color: var(--aloc-enc);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.aloc-legend-reset:hover {
+  background: color-mix(in srgb, var(--aloc-enc) 28%, transparent);
+}
 
 /* Floating 3D Callout Label */
 .aloc-callout {
@@ -218,6 +266,8 @@
   color: var(--aloc-ink);
   white-space: nowrap;
   pointer-events: none;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
   z-index: 5;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
 }
@@ -249,13 +299,55 @@
 
 .aloc-callout-name {
   font-weight: 600;
-  max-width: 180px;
+  max-width: 155px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.aloc-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex: none;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.48);
+}
+
+.aloc-theme-light .aloc-swatch,
+:root[data-theme='light'] .aloc-swatch {
+  box-shadow: 0 0 0 1px rgba(15, 23, 30, 0.36);
+}
+
+.aloc-callout-fil,
+.aloc-hud-fil {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--aloc-ink);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--aloc-glass-border);
+  white-space: nowrap;
+}
+
+.aloc-theme-light .aloc-callout-fil,
+.aloc-theme-light .aloc-hud-fil,
+:root[data-theme='light'] .aloc-callout-fil,
+:root[data-theme='light'] .aloc-hud-fil {
+  background: rgba(15, 23, 30, 0.06);
+}
+
+.aloc-hud-fil {
+  border-color: var(--aloc-border);
+}
+
 /* Collapsible Jig Reference Drawer (docked below viewport for zero overlap) */
 .aloc-jig-tray {
+  flex: none;
   border-top: 1px solid var(--aloc-border);
   background: color-mix(in srgb, var(--panel) 85%, var(--faint));
 }
@@ -273,11 +365,20 @@
   transition: background 0.15s;
 }
 
+.aloc-jig-toggle > span {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .aloc-jig-toggle-hint {
   font-size: 10.5px;
   font-weight: 400;
   color: var(--aloc-muted);
   margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .aloc-jig-toggle > svg:last-child {
@@ -295,30 +396,67 @@
   padding: 0 12px 10px;
 }
 
-.aloc-jig-card {
+.aloc-jig-card-wrap {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-width: 0;
-  padding: 6px 8px;
+  align-items: stretch;
   border-radius: 8px;
   border: 1px solid var(--aloc-border);
   background: var(--panel);
-  text-align: left;
-  color: var(--aloc-ink);
+  overflow: hidden;
   transition: background 0.14s, border-color 0.14s;
 }
 
-.aloc-jig-card:hover:not(:disabled),
-.aloc-jig-card.is-hovered {
+.aloc-jig-card-wrap:hover,
+.aloc-jig-card-wrap.is-hovered {
   background: color-mix(in srgb, var(--aloc-hov) 16%, transparent);
   border-color: color-mix(in srgb, var(--aloc-hov) 65%, transparent);
 }
 
-.aloc-jig-card.is-selected {
+.aloc-jig-card-wrap.is-selected {
   background: color-mix(in srgb, var(--aloc-sel) 20%, transparent);
   border-color: var(--aloc-sel);
+}
+
+.aloc-jig-card-wrap.is-pinned:not(.is-selected) {
+  border-color: color-mix(in srgb, var(--aloc-jig) 72%, transparent);
+  background: color-mix(in srgb, var(--aloc-jig) 10%, var(--panel));
+}
+
+.aloc-jig-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 6px 6px 6px 8px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--aloc-ink);
+  cursor: pointer;
+}
+
+.aloc-jig-eye {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  flex: none;
+  border: 0;
+  border-left: 1px solid var(--aloc-border);
+  background: transparent;
+  color: var(--aloc-muted);
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s;
+}
+
+.aloc-jig-eye:hover {
+  background: color-mix(in srgb, var(--aloc-jig) 18%, transparent);
+  color: var(--aloc-jig);
+}
+
+.aloc-jig-eye.is-on {
+  color: var(--aloc-jig);
+  background: color-mix(in srgb, var(--aloc-jig) 16%, transparent);
 }
 
 .aloc-jig-code {
@@ -332,7 +470,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.aloc-jig-card.is-selected .aloc-jig-code {
+.aloc-jig-card-wrap.is-selected .aloc-jig-code {
   background: var(--aloc-sel);
   color: #1c0f00;
 }
@@ -377,12 +515,15 @@
 
 /* Bottom HUD readout bar */
 .aloc-hud {
-  padding: 12px 14px;
+  flex: 0 0 100px;
+  height: 100px;
+  padding: 10px 14px;
   border-top: 1px solid var(--aloc-border);
   background: var(--faint);
-  min-height: 68px;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  overflow-y: auto;
+  box-sizing: border-box;
 }
 
 .aloc-hud-active {
@@ -390,6 +531,7 @@
   gap: 3px;
   min-width: 0;
   width: 100%;
+  margin: auto 0;
 }
 
 .aloc-hud-badges {
@@ -469,6 +611,7 @@
   align-items: center;
   gap: 10px;
   color: var(--aloc-muted);
+  margin: auto 0;
 }
 
 .aloc-hud-idle strong {
@@ -484,6 +627,34 @@
 }
 
 /* Fallback SVG when WebGL is unavailable */
+.aloc-loading-pill {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  background: var(--aloc-glass);
+  border: 1px solid var(--aloc-glass-border);
+  backdrop-filter: blur(8px);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--aloc-ink);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.aloc-spin {
+  animation: aloc-spin 0.9s linear infinite;
+}
+
+@keyframes aloc-spin {
+  to { transform: rotate(360deg); }
+}
+
 .aloc-fallback {
   display: grid;
   place-items: center;

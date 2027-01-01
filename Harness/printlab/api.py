@@ -12,9 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field, UUID4
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, bambuddy, core, shop, history, models, stars, tags
+from . import __version__, bambuddy, core, shop, history, models, printed, stars, tags
 from .prepared_api import router as prepared_router, _session
-from . import project_delete, color_api, monitor_api
+from . import project_delete, color_api, monitor_api, manuals, versioning
 
 @asynccontextmanager
 async def lifespan(app):
@@ -73,7 +73,7 @@ async def security_headers(request, call_next):
 @app.get("/api/health")
 def health():
     return {"ok": True, "version": __version__, "read_only": False,
-            "features": ["native-observation-v2", "material-slots-v2", "confirmation-card", "traceable-retry", "print-history-v1", "prepared-print-v1", "project-delete-v1", "native-emmc-sender-v1", "color-design-v1", "project-create-v1", "model-timeline-v1", "live-monitor-v1", "monitor-machine-v2", "creality-hi-v1", "solidcraft-cad-v1", "antigravity-cli-v1"]}
+            "features": ["native-observation-v2", "material-slots-v2", "confirmation-card", "traceable-retry", "print-history-v1", "prepared-print-v1", "project-delete-v1", "native-emmc-sender-v1", "color-design-v1", "project-create-v1", "model-timeline-v1", "live-monitor-v1", "monitor-machine-v2", "creality-hi-v1", "solidcraft-cad-v1", "antigravity-cli-v1", "manuals-viewer-v1", "project-versioning-v1"]}
 
 
 @app.get("/api/native/health")
@@ -150,7 +150,7 @@ def about():
 
     package = core.read_json(Path(__file__).resolve().parents[1] / "studio/package.json", {})
     repository = "https://github.com/AFangTeam/PrintLab"
-    fork_repository = "https://github.com/LampKeeper2026/PrintLab"
+    fork_repository = "https://github.com/LampKeeper2026/PrintLabFork-for-Creality"
     return {
         "name": "PrintLab", "edition": "Creality Hi & SolidCraft Edition",
         "version": package.get("version", __version__),
@@ -214,14 +214,21 @@ def creality_status():
 
 @app.get("/api/projects/{pid}/creality-plates")
 def creality_project_plates(pid: str):
-    from . import creality_hi
+    from . import creality_hi, filament_est
     if not re.fullmatch(r"P[0-9]{3,}", pid):
         raise HTTPException(404, "Project not found")
     folder = core.project_path(pid)
+    printed_state = printed.read()
     plates = creality_hi.list_project_plates(folder)
     for row in plates:
         row["download_url"] = f"/api/files/{pid}/{row['relative_path']}"
-        row["preview_url"] = f"/api/files/{pid}/{row['preview_relative_path']}" if row.get("preview_relative_path") else None
+        row["printed"] = printed.is_plate_printed(printed_state, pid, row["relative_path"])
+        if row.get("preview_relative_path"):
+            prev_file = folder / row["preview_relative_path"]
+            ver = int(prev_file.stat().st_mtime_ns) if prev_file.is_file() else 0
+            row["preview_url"] = f"/api/files/{pid}/{row['preview_relative_path']}?v={ver}"
+        else:
+            row["preview_url"] = None
     install = creality_hi.find_creality_print_install()
     return {
         "project_id": pid,
@@ -229,6 +236,7 @@ def creality_project_plates(pid: str):
             "found": bool(install.get("found")),
             "version_label": install.get("version_label") or "Creality Print",
         },
+        "filament": filament_est.project_filament_summary(folder, allow_compute=True),
         "plates": plates,
     }
 
@@ -517,11 +525,58 @@ def _tagged_projects(data):
     return rows
 
 
+class PrintedStateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["project", "plate", "revision", "print"]
+    key: str = Field(min_length=1, max_length=512)
+    printed: bool
+
+
+@app.get("/api/printed")
+def get_printed():
+    return printed.read()
+
+
+@app.post("/api/printed")
+def set_printed(body: PrintedStateBody, request: Request):
+    _session(request, write=True)
+    try:
+        pid, normalized = printed.validate_key(body.kind, body.key)
+    except core.WorkflowError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if pid is not None:
+        folder = core.project_path(pid)
+        if body.kind == "plate":
+            rel = normalized.split(":", 1)[1]
+            core.safe_path(folder, rel, require_file=True)
+        with core.project_write_lock(folder):
+            data = printed.update(body.kind, normalized, body.printed)
+    else:
+        data = printed.update(body.kind, normalized, body.printed)
+    return {"ok": True, "kind": body.kind, "key": normalized, "printed": body.printed, "state": data}
+
+
 def _tagged_models(data, projects=None):
+    if projects is None:
+        projects = core.list_projects()
+    printed_state = printed.read()
+    filament_by_project = {p["id"]: p.get("filament") for p in projects}
     inventory = models.catalogue(projects=projects)
     for group, kind, field in (("printed", "print", "id"), ("revisions", "revision", "key")):
         for row in inventory[group]:
             row["tags"] = tags.effective_tags(kind, row[field], row["project_id"], data=data)
+            if group == "revisions":
+                row["manual_printed"] = printed.is_revision_printed(printed_state, row["project_id"], row["revision"])
+                if row.get("is_current"):
+                    row["filament"] = filament_by_project.get(row["project_id"])
+    for row in inventory.get("manual_printed", ()):
+        mk = row.get("manual_kind")
+        if mk == "project":
+            row["tags"] = tags.effective_tags("project", row["key"], data=data)
+        elif mk == "revision":
+            row["tags"] = tags.effective_tags("revision", row["key"], row["project_id"], data=data)
+        else:
+            row["tags"] = tags.effective_tags("project", row["project_id"], data=data)
     return inventory
 
 
@@ -773,6 +828,8 @@ def document(relative: str):
 app.include_router(prepared_router)
 app.include_router(color_api.router)
 app.include_router(monitor_api.router)
+app.include_router(manuals.router)
+app.include_router(versioning.router)
 
 # Mount last so a SPA route cannot shadow an API endpoint.
 dist = core.ROOT / "Harness/studio/dist"

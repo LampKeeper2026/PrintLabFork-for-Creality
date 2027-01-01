@@ -94,9 +94,10 @@
 }
 .printer-name i,.monitor-state b{height:8px;width:8px;border-radius:50%;background:currentColor}
 .printer-home[data-live=true] .printer-name i{box-shadow:0 0 14px color-mix(in srgb,var(--signal) 72%,transparent)}
-.view-choice{border:1px solid var(--line);background:var(--panel);border-radius:24px;padding:3px;gap:1px}
+.view-choice{border:1px solid var(--line);background:var(--panel);border-radius:24px;padding:3px;gap:3px}
 .view-choice button{padding:0 14px;height:34px;border-radius:24px;color:var(--muted);white-space:nowrap}
 .view-choice button[aria-pressed=true]{background:var(--signal);color:var(--bg);font-weight:550}
+.view-choice button:disabled{opacity:.45;cursor:not-allowed}
 .print-history-link{color:var(--muted);padding:9px 6px}
 .print-history-link:hover,.monitor-link:hover{color:var(--text)}
 .cabin-wrap{position:absolute;inset:0;z-index:0}
@@ -278,7 +279,7 @@
  .monitor-grid{display:flex;flex-direction:column;gap:12px;min-height:0}
  .printer-home{background:radial-gradient(ellipse 58% 270px at 48% 240px,color-mix(in srgb,var(--lit) 30%,transparent),transparent);gap:12px}
  .monitor-stage{display:flex;flex-direction:column;margin:0}
- .view-bar{gap:6px;flex-wrap:nowrap;justify-content:space-between;width:100%;max-width:none}
+ .view-bar{gap:6px;flex-wrap:wrap;justify-content:flex-start;width:100%;max-width:none}
  .printer-name,.view-choice button{font-size:12px;gap:5px;padding:0 9px}
  .print-history-link{display:none}
  .monitor-alerts{position:static;margin-top:10px}

@@ -12,6 +12,41 @@ export function estimateWeight(grams) {
   return typeof grams === 'number' && Number.isFinite(grams) && grams >= 0 ? `${Number(grams.toFixed(2))} g` : null;
 }
 
+export function formatFilamentGrams(grams, { approx = true, preferKg = false } = {}) {
+  if (typeof grams !== 'number' || !Number.isFinite(grams) || grams < 0) return null;
+  const prefix = approx ? '約 ' : '';
+  if (preferKg && grams >= 1000) {
+    return `${prefix}${(grams / 1000).toFixed(2)} kg`;
+  }
+  return `${prefix}${Math.round(grams).toLocaleString()} g`;
+}
+
+export function filamentTooltip(filament) {
+  if (!filament || !Array.isArray(filament.plates) || !filament.plates.length) return '';
+  const isSlicer = filament.method === 'slicer_estimate';
+  const lines = [isSlicer ? 'フィラメント使用量（スライサー推定値）' : '推定フィラメント使用量（3MF形状・スライス設定から算出）'];
+  for (const pl of filament.plates) {
+    const tag = pl.optional ? '[任意] ' : '';
+    const gTxt = formatFilamentGrams(pl.grams, { approx: !isSlicer }) || '—';
+    const multTxt = pl.multiplier > 1
+      ? ` × ${pl.multiplier}回 = ${formatFilamentGrams(pl.total_grams, { approx: !isSlicer })}`
+      : '';
+    const supTxt = pl.enable_support ? ' ※サポート別途' : '';
+    lines.push(`・${tag}${pl.name}: ${gTxt}${multTxt} (${pl.filament_type || ''})${supTxt}`);
+  }
+  const reqTxt = formatFilamentGrams(filament.estimated_grams, { approx: !isSlicer });
+  if (reqTxt) {
+    const optTxt = filament.has_optional && filament.optional_grams > 0
+      ? ` / 任意含: ${formatFilamentGrams(filament.total_with_optional_grams, { approx: !isSlicer })}`
+      : '';
+    lines.push(`必須合計: ${reqTxt}${optTxt}`);
+  }
+  if (!isSlicer) {
+    lines.push('※サポート材・パージ量は別途（実測・スライサー結果優先）');
+  }
+  return lines.join('\n');
+}
+
 // A product name or spool family alone cannot establish the user's actual RGB.
 export function materialDisplayColor(material = {}) {
   const name = material?.color_name || tr("颜色待记录");

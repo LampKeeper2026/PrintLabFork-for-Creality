@@ -25,7 +25,7 @@ Turn an idea into something you can hold — customized for **ALL Creality print
 - **All Creality Printers Supported:** Dynamically discovers **all installed Creality printer models** (60+ models in Creality Print 8.0, plus built-in factual hardware fallback specs — **zero manufacturer JSON profiles are bundled**). Select your printer model in **Settings → Connection** (`bed_y` bed-slingers & `corexy` enclosed printers).
 - **Complete Japanese UI Localization (`ja-JP`):** Full 1,220+ key Japanese UI with instant 3-way switcher (**日本語 / English / 简体中文**) in the top bar and Settings.
 - **Windows System-Tray Resident App (`Harness/tray_app.py`):** Silent console-less background server (`pythonw.exe`) with status-colored tray icon, Windows Startup auto-launch toggle, and a **large, high-DPI dark rounded right-click menu** (`Yu Gothic UI` scaled cleanly for 100%–250% displays).
-- **Windows Installer & SHA-256 Verified Auto-Updater:** Download `PrintLab-Creality-Edition-Setup-v1.2.3.exe` from [GitHub Releases](https://github.com/LampKeeper2026/PrintLab/releases/latest). When a newer version is published on GitHub, the tray app and **Settings → About** notify you and verify `SHA256SUMS.txt` before launching the upgrade installer (preserving your `Project/`, `Runtime/config.json`, `Library/`, and `Context/` data).
+- **Windows Installer & SHA-256 Verified Auto-Updater:** Download `PrintLab-Creality-Edition-Setup-v1.2.3.exe` from [GitHub Releases](https://github.com/LampKeeper2026/PrintLabFork-for-Creality/releases/latest). When a newer version is published on GitHub, the tray app and **Settings → About** notify you and verify `SHA256SUMS.txt` before launching the upgrade installer (preserving your `Project/`, `Runtime/config.json`, `Library/`, and `Context/` data).
 - **Creality Hi & CoreXY 3D Live Monitor Upgrade:** Dedicated die-cast silver **Creality Hi** rig (with live 3.2" folding LCD readout, Epoxy Resin Plate, left purge wiper, and curved PTFE tube) plus enclosed **Creality CoreXY** rig (`K1` / `K2` / `Sermoon` / `Ender-5`), live Moonraker `.3mf` & `exclude_object` **layer-by-layer progress clipping**, decoupled centered build table, **middle-mouse wheel-click drag pan**, and selectable **Standard / CAD** mouse control mode.
 - **1-Click Audited `.3mf` Handoff to Creality Print:** Opens audited `.3mf` plates directly in Creality Print for visual inspection and manual slicing (never auto-prints).
 
@@ -39,7 +39,7 @@ Turn an idea into something you can hold — customized for **ALL Creality print
 ### Quick Start (Windows Installer or Source)
 
 **Option A — Windows Installer (Recommended, no Node.js required):**
-1. Download `PrintLab-Creality-Edition-Setup-v1.2.3.exe` from [Latest Release](https://github.com/LampKeeper2026/PrintLab/releases/latest) (Python 3.11+ required on first run).
+1. Download `PrintLab-Creality-Edition-Setup-v1.2.3.exe` from [Latest Release](https://github.com/LampKeeper2026/PrintLabFork-for-Creality/releases/latest) (Python 3.11+ required on first run).
 2. Run the installer (per-user install under `%LOCALAPPDATA%\Programs\PrintLab Studio`, no admin rights needed).
 3. Launch **PrintLab Studio** from the Start Menu or system tray icon.
 

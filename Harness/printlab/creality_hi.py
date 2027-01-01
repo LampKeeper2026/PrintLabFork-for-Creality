@@ -1516,10 +1516,14 @@ def _probe_ws_9999(host: str, port: int = 9999, timeout: float = 2.5) -> dict[st
         else:
             frame = bytes([0x81, 0x80 | 126]) + struct.pack('!H', length) + mask + masked
         sock.sendall(frame)
-        # Read first JSON status frame
+        # Merge incoming JSON frames until the full telemetry snapshot arrives
+        # (Creality OS emits {"connectionCount": N} BEFORE the real status frame).
         rest = header_buf.split(b'\r\n\r\n', 1)[1]
+        merged: dict[str, Any] = {}
+        snapshot_keys = {'state', 'deviceState', 'printLeftTime', 'printJobTime', 'TotalLayer', 'cfsConnect', 'nozzleTemp'}
         deadline = time.time() + timeout
-        while time.time() < deadline:
+        frames_seen = 0
+        while time.time() < deadline and frames_seen < 12:
             if len(rest) < 2:
                 chunk = sock.recv(4096)
                 if not chunk:
@@ -1552,10 +1556,25 @@ def _probe_ws_9999(host: str, port: int = 9999, timeout: float = 2.5) -> dict[st
             if opcode == 1:
                 try:
                     data = json.loads(payload.decode('utf-8', errors='replace'))
-                    if isinstance(data, dict) and data.get('ModeCode') != 'heart_beat':
-                        return data
                 except ValueError:
                     continue
+                if not isinstance(data, dict) or data.get('ModeCode') == 'heart_beat':
+                    continue
+                frames_seen += 1
+                merged.update(data)
+                if ('printLeftTime' in merged or 'printJobTime' in merged or 'TotalLayer' in merged) and (
+                    'state' in merged or 'deviceState' in merged
+                ):
+                    return merged
+                if len(merged.keys() & snapshot_keys) >= 4:
+                    return merged
+            elif opcode == 8:
+                break
+            elif opcode == 9:
+                # Ping -> skip without failing
+                continue
+        if merged.keys() & snapshot_keys:
+            return merged
     return None
 
 
@@ -1614,9 +1633,12 @@ def probe_lan(
     state = 'IDLE'
     current_print = ''
     progress = None
+    file_progress = None
+    elapsed_time = None
     layer_num = None
     total_layers = None
     remaining_time = None
+    eta_meta: dict[str, Any] | None = None
     position = None
     cfs_connected = None
     object_height_mm = None
@@ -1624,6 +1646,8 @@ def probe_lan(
     filament_color = None
     filament_type = None
     exclude_objects: list[dict[str, Any]] = []
+    ws_print_left_s: float | None = None
+    ws_print_job_s: float | None = None
 
     if moonraker_data:
         ext = moonraker_data.get('extruder') or {}
@@ -1648,7 +1672,8 @@ def probe_lan(
         }.get(raw_state, 'IDLE')
         current_print = str(ps.get('filename') or '')
         if isinstance(vsd.get('progress'), (int, float)):
-            progress = round(float(vsd['progress']) * 100.0, 1)
+            file_progress = round(float(vsd['progress']) * 100.0, 1)
+            progress = file_progress
         if isinstance(vsd.get('layer'), (int, float)):
             layer_num = int(vsd['layer'])
         if isinstance(vsd.get('layer_count'), (int, float)):
@@ -1675,14 +1700,8 @@ def probe_lan(
                 if re.fullmatch(r'#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?', c0):
                     filament_color = c0[:7].upper()
         duration = ps.get('print_duration')
-        if (
-            state == 'RUNNING'
-            and isinstance(duration, (int, float))
-            and duration > 30
-            and isinstance(progress, (int, float))
-            and 0.5 < progress < 100.0
-        ):
-            remaining_time = round((duration / (progress / 100.0) - duration) / 60.0, 1)
+        if isinstance(duration, (int, float)) and duration >= 0:
+            elapsed_time = round(float(duration) / 60.0, 1)
         gpos = gm.get('gcode_position')
         tpos = th.get('position')
         if isinstance(gpos, list) and len(gpos) >= 3 and all(isinstance(v, (int, float)) for v in gpos[:3]):
@@ -1722,9 +1741,43 @@ def probe_lan(
             total_layers = ws_data.get('TotalLayer')
         left = _flt('printLeftTime')
         if left is not None and left > 0:
-            remaining_time = round(left / 60.0, 1)
+            ws_print_left_s = left
+        job_time = _flt('printJobTime')
+        if job_time is not None and job_time >= 0:
+            ws_print_job_s = job_time
+            if elapsed_time is None:
+                elapsed_time = round(job_time / 60.0, 1)
         if 'cfsConnect' in ws_data:
             cfs_connected = bool(ws_data.get('cfsConnect'))
+
+    if state == 'RUNNING':
+        from . import print_eta
+        mr_for_eta = moonraker_data
+        if mr_for_eta is None and ws_data and ws_data.get('curFeedratePct') not in (None, ''):
+            try:
+                pct = float(ws_data['curFeedratePct'])
+                if pct > 0:
+                    mr_for_eta = {'gcode_move': {'speed_factor': pct / 100.0}}
+            except (TypeError, ValueError):
+                mr_for_eta = None
+        est_rem, time_pct, eta_meta = print_eta.get_default_tracker().estimate(
+            base_url=active_http_url,
+            state=state,
+            filename=current_print,
+            moonraker_data=mr_for_eta,
+            ws_print_left_s=ws_print_left_s,
+            ws_print_job_s=ws_print_job_s,
+            filament_type=filament_type,
+            allow_network=bool(active_http_url),
+        )
+        if est_rem is not None:
+            remaining_time = est_rem
+        elif ws_print_left_s is not None and ws_print_left_s > 0:
+            remaining_time = round(ws_print_left_s / 60.0, 1)
+        if time_pct is not None:
+            progress = time_pct
+    elif state in ('FINISH', 'COMPLETED'):
+        progress = 100.0
 
     printer = {
         'id': 1,
@@ -1734,7 +1787,10 @@ def probe_lan(
         'state': state,
         'current_print': current_print,
         'progress': progress,
+        'file_progress': file_progress,
+        'elapsed_time': elapsed_time,
         'remaining_time': remaining_time,
+        'eta': eta_meta,
         'layer_num': layer_num,
         'total_layers': total_layers,
         'object_height_mm': object_height_mm,
@@ -2108,14 +2164,24 @@ def _index_project_plate(path: Path) -> dict[str, Any]:
     max_z = None
     try:
         with zipfile.ZipFile(path, 'r') as zf:
-            if '3D/3dmodel.model' in zf.namelist():
+            names = set(zf.namelist())
+            if '3D/3dmodel.model' in names:
                 root = ET.fromstring(zf.read('3D/3dmodel.model'))
                 for obj in root.findall('.//m:resources/m:object', NS):
                     oname = obj.attrib.get('name', '')
                     tok = _norm_part_token(oname)
                     if tok:
                         parts.add(tok)
-            if 'Metadata/project_settings.config' in zf.namelist():
+            if 'Metadata/model_settings.config' in names:
+                ms_root = ET.fromstring(zf.read('Metadata/model_settings.config'))
+                for meta_el in ms_root.findall('.//metadata[@key="name"]'):
+                    mname = (meta_el.attrib.get('value') or '').strip()
+                    if not mname or mname.isdigit():
+                        continue
+                    tok = _norm_part_token(mname)
+                    if tok and len(tok) >= 4:
+                        parts.add(tok)
+            if 'Metadata/project_settings.config' in names:
                 settings = json.loads(zf.read('Metadata/project_settings.config').decode('utf-8'))
                 if isinstance(settings, dict):
                     fc = _first_scalar(settings.get('filament_colour'), '')
@@ -2147,6 +2213,113 @@ def _index_project_plate(path: Path) -> dict[str, Any]:
     }
     _PLATE_INDEX_CACHE[key] = (int(st.st_mtime_ns), int(st.st_size), info)
     return info
+
+
+_GCODE_SUFFIX_RE = re.compile(
+    r'(?:\.gcode|\.3mf|\.stl|\.step|\.obj)+$', re.I,
+)
+_GCODE_MAT_TIME_RE = re.compile(
+    r'_(?:PLA|PETG|TPU|ABS|ASA|PC|PA|NYLON|PVA|HIPS|SUPPORT)(?:_(?:\d+d)?(?:\d+h)?(?:\d+m)?(?:\d+s)?)?$',
+    re.I,
+)
+_PART_PREFIX_RE = re.compile(r'^(?:P\d+|TW|PRINT)_')
+_PART_VERSION_RE = re.compile(r'_V\d+$')
+
+
+def _strip_part_affixes(token: str) -> str:
+    s = _PART_PREFIX_RE.sub('', token)
+    s = _PART_VERSION_RE.sub('', s)
+    return s.strip('_')
+
+
+def _clean_gcode_base(filename: str) -> str:
+    name = str(filename or '').strip()
+    name = Path(name.replace('\\', '/')).name
+    prev = None
+    while prev != name:
+        prev = name
+        name = _GCODE_SUFFIX_RE.sub('', name)
+    name = _GCODE_MAT_TIME_RE.sub('', name)
+    prev = None
+    while prev != name:
+        prev = name
+        name = _GCODE_SUFFIX_RE.sub('', name)
+    return name.strip(' _-')
+
+
+def index_all_project_plates() -> list[dict[str, Any]]:
+    """Index all Print/CrealityHi/*.3mf plates across PrintLab projects."""
+    project_root = core.ROOT / 'Project'
+    if not project_root.is_dir():
+        return []
+    rows: list[dict[str, Any]] = []
+    for path in sorted(project_root.glob('P*-*/Print/CrealityHi/*.3mf')):
+        try:
+            rows.append(_index_project_plate(path))
+        except OSError:
+            continue
+    return rows
+
+
+def match_history_filename(
+    filename: str,
+    plates: list[dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """Conservatively match a Moonraker .gcode filename to a unique PrintLab project plate.
+
+    Returns None when ambiguous across multiple projects or when similarity is weak.
+    """
+    base = _clean_gcode_base(filename)
+    if not base or not re.search(r'[A-Za-z0-9]', base):
+        return None
+    # Skip filenames containing non-ASCII characters unless an exact part matches below;
+    # prevents generic English suffixes (e.g. .step/.body/.frame) from causing false links.
+    ftok = _norm_part_token(base)
+    if not ftok or len(ftok) < 6:
+        return None
+    ftok_stripped = _strip_part_affixes(ftok)
+    all_plates = index_all_project_plates() if plates is None else plates
+    if not all_plates:
+        return None
+
+    best_by_project: dict[str, tuple[int, dict[str, Any]]] = {}
+    for info in all_plates:
+        score = 0
+        for raw_pt in info.get('parts') or ():
+            pt = str(raw_pt or '')
+            if not pt:
+                continue
+            pt_stripped = _strip_part_affixes(pt)
+            if ftok == pt:
+                score = max(score, 120)
+            elif ftok_stripped and pt_stripped and len(ftok_stripped) >= 8 and ftok_stripped == pt_stripped:
+                score = max(score, 110)
+            elif len(ftok) >= 10 and ftok.count('_') >= 2 and (pt.startswith(ftok + '_') or ftok.startswith(pt + '_')):
+                score = max(score, 90)
+            elif (
+                len(ftok_stripped) >= 10
+                and ftok_stripped.count('_') >= 2
+                and len(pt_stripped) >= 10
+                and (pt_stripped.startswith(ftok_stripped + '_') or ftok_stripped.startswith(pt_stripped + '_'))
+            ):
+                score = max(score, 85)
+            elif len(ftok_stripped) >= 14 and ftok_stripped.count('_') >= 2 and ftok_stripped in pt_stripped:
+                score = max(score, 75)
+            elif len(pt_stripped) >= 14 and pt_stripped.count('_') >= 2 and pt_stripped in ftok_stripped:
+                score = max(score, 70)
+        if score <= 0:
+            continue
+        pid = info['pid']
+        prev = best_by_project.get(pid)
+        if prev is None or score > prev[0]:
+            best_by_project[pid] = (score, info)
+
+    if not best_by_project:
+        return None
+    ranked = sorted(best_by_project.values(), key=lambda pair: pair[0], reverse=True)
+    if len(ranked) > 1 and ranked[0][0] == ranked[1][0]:
+        return None
+    return ranked[0][1]
 
 
 def match_live_plate(raw: dict[str, Any]) -> dict[str, Any] | None:
@@ -2302,6 +2475,7 @@ def list_project_plates(project_dir: Path) -> list[dict[str, Any]]:
     plate_dir = Path(project_dir) / 'Print' / 'CrealityHi'
     if not plate_dir.is_dir():
         return []
+    from . import filament_est
     pngs = sorted(plate_dir.glob('*.png'))
     plates: list[dict[str, Any]] = []
     for path in sorted(plate_dir.glob('*.3mf')):
@@ -2318,6 +2492,10 @@ def list_project_plates(project_dir: Path) -> list[dict[str, Any]]:
             _PLATE_AUDIT_CACHE[cache_key] = cached
         audit_res = cached['audit']
         meta = cached['meta']
+        try:
+            est = filament_est.estimate_plate(path, allow_compute=True) or {}
+        except Exception:
+            est = {}
         # Match preview image: <stem>.layout.png or plate<num>_layout.png
         preview_rel = None
         direct_candidates = [
@@ -2356,6 +2534,15 @@ def list_project_plates(project_dir: Path) -> list[dict[str, Any]]:
             'warnings': list(audit_res.get('warnings') or []),
             'part_count': len(audit_res.get('parts') or []),
             'parts': [p.get('name', '') for p in (audit_res.get('parts') or [])],
+            'estimated_weight_grams': est.get('grams'),
+            'total_estimated_weight_grams': est.get('total_grams'),
+            'print_multiplier': est.get('multiplier', filament_est.parse_plate_multiplier(path.name)),
+            'optional': bool(est.get('optional', filament_est.is_optional_plate(path.name))),
+            'weight_method': est.get('method'),
+            'solid_grams': est.get('solid_grams'),
+            'shell_grams': est.get('shell_grams'),
+            'core_grams': est.get('core_grams'),
+            'wall_loops': est.get('wall_loops'),
             **meta,
         })
     return plates

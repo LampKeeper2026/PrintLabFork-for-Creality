@@ -158,7 +158,9 @@ def suggestions(name, project=None, prints=0):
         if not project.get("summary"):
             brief = core.project_path(project["id"]) / "brief.md"
             if brief.is_file() and not brief.is_symlink():
-                text += " " + brief.read_text()[:500].partition("## Initial Requirements")[2].split("\n- ")[0]
+                raw = brief.read_text(encoding="utf-8", errors="ignore")[:800]
+                marker = "## 初期要件" if "## 初期要件" in raw else "## Initial Requirements"
+                text += " " + raw.partition(marker)[2].split("\n- ")[0]
     labels = [label for label, pattern in RULES if re.search(pattern, text, re.I)]
     if not project:
         return labels[:3] or ["外部成品"]

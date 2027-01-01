@@ -30,6 +30,8 @@ import {
   ShoppingBag,
   ExternalLink,
   CheckCircle2,
+  GitBranch,
+  Weight,
 } from 'lucide-react';
 const ColorStudio = lazy(() => import('./ColorStudio'));
 const ModelViewer = lazy(() => import('./ModelViewer'));
@@ -43,14 +45,19 @@ import { useMonitor } from './useMonitor';
 import { PreparedCard, SenderSetup } from './Prepared';
 import DeleteProject from './DeleteProject';
 import IdeaModal, { pendingIdea } from './IdeaModal';
-import { TagEditor, Stock, Projects, StarButton, Plates, Catalogue, VersionPrints, post } from './StudioViews';
+import { TagEditor, Stock, Projects, StarButton, PrintedCheckbox, Plates, Catalogue, VersionPrints, post } from './StudioViews';
 import Onboarding from './Onboarding';
+import ManualsDrawer from './ManualsDrawer';
+import { manualsUrl, parseStandaloneManualsRoute } from './manualsRouting';
+import { buildHierarchy } from './FilamentGroupSummary';
+import VersionPanel from './VersionPanel';
 import { needsStudioSenderSetup } from './preparedRouting';
 import { CurrentAttempt, ConfirmationCard } from './PrintStatus';
 import {
   trustedBambuddyOrigin,
   estimateDuration,
   estimateWeight,
+  formatFilamentGrams,
   materialDisplayColor,
 } from './presentation';
 
@@ -411,12 +418,36 @@ function CrealityPlatesSection({ pid, data, compact = false }) {
           <article key={plate.relative_path} className="creality-plate-card">
             <div className="creality-plate-head">
               <strong title={plate.name}>{plate.name}</strong>
-              <span className={plate.ok ? 'creality-badge-ok' : 'creality-badge-err'}>
-                <CheckCircle2 size={12} />
-                {plate.ok ? tr("审计通过") : tr("审计异常")}
-              </span>
+              <div className="creality-plate-head-right">
+                <PrintedCheckbox kind="plate" entity={`${pid}:${plate.relative_path}`} compact />
+                <span className={plate.ok ? 'creality-badge-ok' : 'creality-badge-err'}>
+                  <CheckCircle2 size={12} />
+                  {plate.ok ? tr("审计通过") : tr("审计异常")}
+                </span>
+              </div>
             </div>
             <div className="creality-plate-meta">
+              {plate.optional && <span className="creality-plate-opt">{tr("任意")}</span>}
+              {plate.estimated_weight_grams != null && (
+                <span
+                  className="creality-plate-filament"
+                  title={
+                    plate.weight_method === 'slicer_estimate'
+                      ? 'スライサー推定値'
+                      : `3MF形状・設定からの推定値${plate.enable_support ? '（サポート材・パージ別途）' : '（パージ別途）'}`
+                  }
+                >
+                  <Weight size={11} aria-hidden="true" />
+                  {formatFilamentGrams(plate.estimated_weight_grams, {
+                    approx: plate.weight_method !== 'slicer_estimate',
+                  })}
+                  {plate.print_multiplier > 1
+                    ? ` ×${plate.print_multiplier}回 = ${formatFilamentGrams(plate.total_estimated_weight_grams, {
+                      approx: plate.weight_method !== 'slicer_estimate',
+                    })}`
+                    : ''}
+                </span>
+              )}
               <span>{tr("{0} 个零件", plate.part_count ?? 0)}</span>
               <span>{plate.enable_support ? tr("有支撑") : tr("无支撑")}</span>
               {plate.layer_height && <span>{plate.layer_height} mm</span>}
@@ -457,10 +488,11 @@ function CrealityPlatesSection({ pid, data, compact = false }) {
     </div>
   );
 }
-function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, open, refresh, summary }) {
+function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, open, refresh, summary, onOpenVersioning }) {
   const [project, setProject] = useState(null),
     [crealityPlates, setCrealityPlates] = useState(null),
     [cadFiles, setCadFiles] = useState(null),
+    [relatedManuals, setRelatedManuals] = useState([]),
     [scBusy, setScBusy] = useState(false),
     [error, setError] = useState(''),
     [tab, setTab] = useState('brief');
@@ -471,15 +503,17 @@ function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, o
     async function load() {
       const sequence = ++latest;
       try {
-        const [data, cp, sc] = await Promise.all([
+        const [data, cp, sc, man] = await Promise.all([
           request('/api/projects/' + encodeURIComponent(id)),
           request('/api/projects/' + encodeURIComponent(id) + '/creality-plates').catch(() => null),
           request('/api/projects/' + encodeURIComponent(id) + '/solidcraft-files').catch(() => null),
+          request('/api/manuals?project_id=' + encodeURIComponent(id)).catch(() => null),
         ]);
         if (alive && sequence === latest) {
           setProject(data);
           setCrealityPlates(cp);
           setCadFiles(sc);
+          setRelatedManuals(asArray(man?.items));
           setError('');
         }
       } catch (e) {
@@ -572,6 +606,38 @@ function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, o
           <h1>{p.name}</h1>
           {p.summary && <p>{p.summary}</p>}
           <TagEditor kind="project" entity={p.id} tags={p.tags} />
+          {relatedManuals.length > 0 && (
+            <div className="project-manuals-bar" aria-label="関連マニュアル・2D図面">
+              {relatedManuals
+                .filter((m) => m.category !== 'overview')
+                .slice(0, 3)
+                .map((m) => (
+                  <a
+                    key={m.id}
+                    className="project-manual-chip"
+                    href={manualsUrl({ project: p.id, category: m.category, item: m.id })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`${m.subtitle || m.filename}（新しいタブで開く）`}
+                  >
+                    <BookOpen size={13} />
+                    <span>{m.title}</span>
+                    <ExternalLink size={11} />
+                  </a>
+                ))}
+              <a
+                className="project-manual-chip"
+                href={manualsUrl({ project: p.id, category: 'related' })}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="このプロジェクトの関連マニュアル・2D図面を新しいタブで開く"
+              >
+                <FileText size={13} />
+                <span>関連マニュアル・図面 ({relatedManuals.length})</span>
+                <ExternalLink size={11} />
+              </a>
+            </div>
+          )}
         </div>
         {
           <div className="project-actions">
@@ -671,6 +737,27 @@ function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, o
             <ShoppingBag size={16} />
             {tr("项目配件")}
           </a>
+          <a
+            className="text-link"
+            href={manualsUrl({ project: p.id, category: relatedManuals.length ? 'related' : 'all' })}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="マニュアル・2D図面を新しいタブで開く"
+          >
+            <BookOpen size={16} />
+            マニュアル・2D図面{relatedManuals.length ? ` (${relatedManuals.length})` : ''}
+            <ExternalLink size={13} />
+          </a>
+          {onOpenVersioning && (
+            <button
+              type="button"
+              className="text-link"
+              onClick={onOpenVersioning}
+            >
+              <GitBranch size={16} />
+              Git/GitHub管理 ({id})
+            </button>
+          )}
           <h3>{revision ? revision + (" " + tr("规格")) : tr("设计规格")}</h3>
           <DimensionStrip dimensions={row?.dimensions_mm} />
           {row && (
@@ -1079,6 +1166,7 @@ function App() {
     [refreshing, setRefreshing] = useState(false),
     [idea, setIdea] = useState(() => !!pendingIdea()),
     [doc, setDoc] = useState(null),
+    [versionOpen, setVersionOpen] = useState(false),
     [theme, setTheme] = useState(() => {
       try {
         return localStorage.getItem('printlab-theme') || 'dark';
@@ -1087,6 +1175,7 @@ function App() {
       }
     });
 
+  const selectedProjectId = active === 'projects' && id && /^P[0-9]{3,}$/.test(id) ? id : null;
   const go = (r) => {
     navigate(r);
 
@@ -1254,6 +1343,7 @@ function App() {
           open={open}
           refresh={refresh}
           summary={overview.projects.find((x) => x.id === id)}
+          onOpenVersioning={() => setVersionOpen(true)}
         />
       );
     return (
@@ -1310,6 +1400,16 @@ function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
+          <a
+            className="native-nav sidebar-manuals-link"
+            href={manualsUrl({ project: selectedProjectId, category: selectedProjectId ? 'related' : 'all' })}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="マニュアル・2D製作図面ビューアを新しいタブで開く"
+          >
+            <BookOpen size={21} />
+            図面・資料 ↗
+          </a>
           <button
             className="native-nav"
             onClick={() => {
@@ -1349,6 +1449,15 @@ function App() {
             </div>
           )}
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="topbar-tool-btn"
+              onClick={() => setVersionOpen(true)}
+              title="プロジェクトの Git / GitHub バージョン管理を開く"
+            >
+              <GitBranch size={15} />
+              <span>Git/GitHub管理</span>
+            </button>
             <button
               className="language-toggle"
               title={tr("语言")}
@@ -1466,10 +1575,92 @@ function App() {
       {launch && <PrintLaunchDrawer item={launch} close={() => open(null)} />}
       {idea && <IdeaModal onClose={() => setIdea(false)} onCreated={projectCreated} />}
       {doc && <DocumentModal document={doc} onClose={() => setDoc(null)} />}
+      <VersionPanel
+        open={versionOpen}
+        onClose={() => setVersionOpen(false)}
+        selectedProjectId={selectedProjectId}
+        theme={theme}
+      />
     </div>
   );
 }
-createRoot(document.getElementById('root')).render(<App />);
+function StandaloneManualsPage({ route }) {
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('printlab-theme') || 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  const [groupScope, setGroupScope] = useState(() => ({
+    loading: Boolean(route.group),
+    label: null,
+    projectIds: null,
+  }));
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('printlab-theme', theme);
+    } catch {}
+  }, [theme]);
+  useEffect(() => {
+    if (!route.group) {
+      setGroupScope({ loading: false, label: null, projectIds: null });
+      return undefined;
+    }
+    let alive = true;
+    setGroupScope({ loading: true, label: null, projectIds: null });
+    request('/api/overview')
+      .then((data) => {
+        if (!alive) return;
+        const masters = buildHierarchy(asArray(data?.projects));
+        const matched = masters.find((m) => m.id === route.group);
+        if (matched) {
+          const ids = matched.groups.flatMap((g) => g.items.map((it) => it.project.id));
+          setGroupScope({ loading: false, label: matched.label, projectIds: ids });
+        } else {
+          setGroupScope({ loading: false, label: route.group, projectIds: [] });
+        }
+      })
+      .catch(() => {
+        if (!alive) return;
+        setGroupScope({ loading: false, label: route.group, projectIds: [] });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [route.group]);
+  return (
+    <ManualsDrawer
+      standalone
+      open
+      selectedProjectId={route.project}
+      selectedGroupId={route.group}
+      selectedGroupLabel={groupScope.label}
+      selectedGroupProjectIds={groupScope.projectIds}
+      scopeLoading={groupScope.loading}
+      initialCategory={route.category}
+      initialExt={route.ext}
+      initialItemId={route.item}
+      theme={theme}
+      onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+    />
+  );
+}
+function Root() {
+  const [manualsRoute, setManualsRoute] = useState(parseStandaloneManualsRoute);
+  useEffect(() => {
+    const sync = () => setManualsRoute(parseStandaloneManualsRoute());
+    addEventListener('hashchange', sync);
+    addEventListener('popstate', sync);
+    return () => {
+      removeEventListener('hashchange', sync);
+      removeEventListener('popstate', sync);
+    };
+  }, []);
+  return manualsRoute ? <StandaloneManualsPage route={manualsRoute} /> : <App />;
+}
+createRoot(document.getElementById('root')).render(<Root />);
 
 function PrintLaunchDrawer({ item, close }) {
   return (

@@ -1,7 +1,7 @@
-# 公开上传准备（按需）
+# 公開アップロード準備（必要時のみ）
 
-本项目的 `record.json` 默认 `local_only`，不影响设计、收藏、私人打印或原有打印批准。
+本プロジェクトの `record.json` は既定で `local_only` のため、設計・お気に入り・個人印刷・既存の印刷承認には影響しません。
 
-用户提出公开上传时，执行 `printlab publish init 项目 --kind original|remix|print_profile`，按 `<PRINTLAB_ROOT>/Library/Publishing/README.md` 保存全部来源许可、实质改动、上传文件与实拍证据，再执行 `publish check / prepare`。
+公開アップロードを行う場合は、`printlab publish init <プロジェクトID> --kind original|remix|print_profile` を実行し、`<PRINTLAB_ROOT>/Library/Publishing/README.md` に従って出典ライセンス・実質的な変更点・アップロードファイル・実写証跡を保存してから `publish check / prepare` を実行してください。
 
-检查结果是已核对、缺失或不允许，不适用项解释原因。任何核对通过仅表示可交用户审查；公开上传确认独立于设计/打印确认。当前工具只生成本地待审资料，没有自动上传能力。
+チェック結果は「確認済み」「欠落」「不許可」で示し、対象外項目には理由を記載します。すべての確認通過はユーザー審査への提出可能状態を示すのみで、公開確認は設計／印刷確認とは独立しています。本ツールはローカルの確認用資料のみを生成し、自動アップロード機能はありません。

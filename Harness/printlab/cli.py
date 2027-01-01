@@ -275,6 +275,23 @@ def parser():
     sc_import.add_argument('--design', required=True, help='Path to SolidCraft .sc, .json script, or .step file')
     sc_import.add_argument('--quality', choices=['standard', 'fine', 'finest'], default='fine')
     sc_import.add_argument('--note', default='', help='Design revision change summary')
+    ver_parser = sub.add_parser('version', help='Git & GitHub project version control (status, commit, push, pull, history)')
+    ver_sub = ver_parser.add_subparsers(dest='version_command', required=True)
+    ver_status = ver_sub.add_parser('status', help='Show Git branch, remote, dirty files, tags and recent commits')
+    ver_status.add_argument('--project', help='Filter status to a specific project ID (e.g. P001)')
+    ver_commit = ver_sub.add_parser('commit', help='Stage and commit project changes with optional revision tag')
+    ver_commit.add_argument('--project', help='Specific project ID to stage/commit (defaults to all Project/ changes)')
+    ver_commit.add_argument('--message', '-m', default='', help='Commit note or full message')
+    ver_commit.add_argument('--tag', help='Optional annotated Git tag (e.g. P001/v002)')
+    ver_commit.add_argument('--auto-tag', action='store_true', help='Automatically create <project>/<revision> tag when unused')
+    ver_push = ver_sub.add_parser('push', help='Push commits and tags to the configured GitHub remote')
+    ver_push.add_argument('--remote', default='origin', help='Remote name (default: origin)')
+    ver_push.add_argument('--no-tags', action='store_true', help='Skip pushing tags')
+    ver_pull = ver_sub.add_parser('pull', help='Fast-forward pull from the configured GitHub remote')
+    ver_pull.add_argument('--remote', default='origin', help='Remote name (default: origin)')
+    ver_hist = ver_sub.add_parser('history', help='Show commit history for all projects or a single project')
+    ver_hist.add_argument('--project', help='Filter history to a specific project ID (e.g. P001)')
+    ver_hist.add_argument('--limit', type=int, default=20, help='Maximum number of commits to show (1-100)')
     sub.add_parser("doctor")
     r = sub.add_parser("review")
     r.add_argument("--job", help="Exact current job for physical review")
@@ -644,6 +661,23 @@ def main(argv=None):
                 result = solidcraft_bridge.import_revision(
                     a.project, a.revision, Path(a.design), note=a.note, quality=a.quality,
                 )
+        elif a.command == 'version':
+            from . import versioning
+            if a.version_command == 'status':
+                result = versioning.get_status(project_id=a.project)
+            elif a.version_command == 'commit':
+                result = versioning.commit_changes(
+                    project_id=a.project,
+                    message=a.message,
+                    tag=a.tag,
+                    auto_tag=a.auto_tag,
+                )
+            elif a.version_command == 'push':
+                result = versioning.push_remote(remote=a.remote, include_tags=not a.no_tags)
+            elif a.version_command == 'pull':
+                result = versioning.pull_remote(remote=a.remote)
+            else:
+                result = versioning.get_history(project_id=a.project, limit=a.limit)
         elif a.command == 'dispatch-plan':
             from . import dispatch_plan
             result = dispatch_plan.plan(model=a.model, feeding=a.feeding,

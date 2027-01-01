@@ -171,13 +171,16 @@ def artifact_url(p, revision, directory, filename):
     return file_url(read_json(p / "project.json")["id"], rel) if (p / rel).is_file() else None
 
 
-def summary(p, preferences=None):
-    from . import shop, stars
+def summary(p, preferences=None, printed_state=None):
+    from . import filament_est, printed, shop, stars
     data = read_json(p / "project.json")
     rev = data.get("current_revision")
     from . import timeline
     build = timeline._read(p, f'Exports/{rev}/build.json') if rev else {}
+    printed_state = printed_state if printed_state is not None else printed.read()
     data.update(starred=stars.selected(preferences or stars.read(), data),
+                printed=printed.is_project_printed(printed_state, data["id"]),
+                filament=filament_est.project_filament_summary(p, allow_compute=False),
                 revision_count=len(timeline.revisions(p, ("Exports", "Preview"))),
                 cover_url=artifact_url(p, rev, "Preview", "cover.png"),
                 model_url=artifact_url(p, rev, "Exports", "model.glb"),
@@ -186,14 +189,15 @@ def summary(p, preferences=None):
     return data
 
 
-def list_projects(*, preferences=None):
-    from . import stars
+def list_projects(*, preferences=None, printed_state=None):
+    from . import printed, stars
     preferences = preferences or stars.read()
+    printed_state = printed_state if printed_state is not None else printed.read()
     rows = []
     for path in sorted((ROOT / "Project").glob("P*-*/project.json")):
         try:
             p = project_path(read_json(path)["id"])
-            rows.append(summary(p, preferences))
+            rows.append(summary(p, preferences, printed_state))
         except (ValueError, KeyError, OSError):
             continue
     return rows
@@ -357,7 +361,7 @@ def _initialize_project(p, pid, name, slug, kind, brief, summary_text, creation)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
     if not (p / "brief.md").exists():
-        (p / "brief.md").write_text(f"# {name}\n\nRecord the intended use, measured dimensions, materials, and acceptance criteria.\n", encoding="utf-8")
+        (p / "brief.md").write_text(f"# {name}\n\n用途、実測寸法、材料、合格基準を記載してください。\n", encoding="utf-8")
     if brief:
         path = p / "brief.md"
         template_text = path.read_text(encoding="utf-8")
@@ -366,10 +370,10 @@ def _initialize_project(p, pid, name, slug, kind, brief, summary_text, creation)
             # Preserve custom front matter and heading-free templates.
             title, rest = template_text, ""
         rest = rest.lstrip("\n")
-        path.write_text(f"{title}\n\n## Initial Requirements\n\n{brief}\n\n{rest}", encoding="utf-8")
+        path.write_text(f"{title}\n\n## 初期要件\n\n{brief}\n\n{rest}", encoding="utf-8")
     if not (p / "decisions.md").exists():
-        (p / "decisions.md").write_text("# Confirmed Decisions\n\nDesign and print approvals are pending.\n", encoding="utf-8")
-    (p / "Sessions" / "handoff.md").write_text("# Initial Handoff\n\nProject created. Confirm the requirements before modeling, slicing, and requesting print approval.\n", encoding="utf-8")
+        (p / "decisions.md").write_text("# 設計上の決定事項\n\n現在、設計および印刷の承認はありません。\n", encoding="utf-8")
+    (p / "Sessions" / "handoff.md").write_text("# 初期引き継ぎ\n\nプロジェクトを作成しました。モデリング・スライス・印刷承認の前に要件を確認してください。\n", encoding="utf-8")
     choice_example = template / "Review/taste-choice.example.json"
     if choice_example.is_file():
         write_json(p / "Review/taste-choice.example.json", read_json(safe_path(template, "Review/taste-choice.example.json")))
@@ -1101,7 +1105,7 @@ def review(pid, note, outcome, job_id=None):
         rel = f"Review/{stamp}.md"
         path = safe_path(p, rel, require_file=False)
         with path.open("x", encoding="utf-8") as handle:
-            handle.write(f"# 实物复盘\n\n日期：{at}\n版本：{revision or '未知'}\n任务：{job['id'] if job else '未知'}\n结果：{outcome}\n\n{note}\n")
+            handle.write(f"# 実物レビュー\n\n日付：{at}\nバージョン：{revision or '不明'}\nタスク：{job['id'] if job else '不明'}\n結果：{outcome}\n\n{note}\n")
         if job and job.get("artifact_sha256"):
             record = safe_path(p, f"Review/{revision}/physical-{stamp}.json", require_file=False)
             write_json(record, dict(project_id=data['id'], revision=revision, job_id=job['id'],
@@ -1120,7 +1124,7 @@ def handoff(pid, note):
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
         path = p / "Sessions" / f"{stamp}.md"
         with path.open("x", encoding="utf-8") as f:
-            f.write(f"# 会话交接\n\n{now()}\n\n{note}\n")
+            f.write(f"# セッション引き継ぎ\n\n{now()}\n\n{note}\n")
             f.flush()
             os.fsync(f.fileno())
         project = read_json(p / "project.json")
@@ -1146,7 +1150,7 @@ def library():
                         title = first[0][2:]
                 rows.append({"path": rel, "title": title, "category": "/".join(p.relative_to(ROOT).parts[:3]), "url": "/api/documents/" + quote(rel, safe="/")})
     card = ROOT / "Library/Devices/X2D/installed.md"
-    return {"documents": rows, "device_card": card.read_text(encoding="utf-8") if card.exists() else "本机配置尚未核验。"}
+    return {"documents": rows, "device_card": card.read_text(encoding="utf-8") if card.exists() else "この端末の構成は未確認です。"}
 
 
 def modeling_status(cfg):

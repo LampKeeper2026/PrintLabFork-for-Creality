@@ -1,7 +1,7 @@
 import {t as tr} from './i18n.js';
 import React, {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {
-  ArrowUpRight, Box, Camera, CircleAlert, ExternalLink, Fan, History, Layers,
+  ArrowUpRight, Box, Camera, CircleAlert, ExternalLink, Eye, EyeOff, Fan, History, Layers,
   Lightbulb, Pause, Play, RefreshCw, WifiOff
 } from 'lucide-react';
 import {useCamera} from './useMonitor';
@@ -17,11 +17,71 @@ const labels={
   get UNAVAILABLE() { return tr("连接中断"); }, get UNCONFIGURED() { return tr("尚未配置"); }, get CREALITY_PRINT_READY() { return tr("Creality Print 已就绪"); }, get UNKNOWN() { return tr("状态未知"); }
 };
 const pad=n=>String(n).padStart(2,'0');
-function clock(at){const d=new Date(at);return pad(d.getHours())+':'+pad(d.getMinutes())}
+function finishClock(at,refAt=Date.now()){
+  const d=new Date(at),ref=new Date(refAt);
+  const time=pad(d.getHours())+':'+pad(d.getMinutes());
+  const dDay=new Date(d.getFullYear(),d.getMonth(),d.getDate());
+  const rDay=new Date(ref.getFullYear(),ref.getMonth(),ref.getDate());
+  const diffDays=Math.round((dDay-rDay)/86400000);
+  if(diffDays===1)return tr("明天")+' '+time;
+  if(diffDays>=2)return (d.getMonth()+1)+'/'+d.getDate()+' '+time;
+  return time;
+}
 function duration(min){
-  if(min==null)return '—';
-  const n=Math.ceil(min);
-  return n>=60?Math.floor(n/60)+(" " + tr("小时") + " ")+n%60+(" " + tr("分")):n+(" " + tr("分钟"));
+  if(min==null||!Number.isFinite(min))return '—';
+  if(min>0&&min<1)return tr("不足 1 分钟");
+  const n=Math.max(0,Math.ceil(min));
+  if(n>=60){
+    const h=Math.floor(n/60),m=n%60;
+    return m===0?h+(" " + tr("小时")):h+(" " + tr("小时") + " ")+m+(" " + tr("分"));
+  }
+  return n+(" " + tr("分钟"));
+}
+const etaSourceLabel={
+  gcode_time_elapsed:'G-code レイヤー時刻',
+  gcode_startup:'開始処理中（G-code 総時間基準）',
+  gcode_end:'終了処理中',
+  filament_progress:'フィラメント押出進捗',
+  slicer_remaining:'スライサー推定総時間',
+  ws_print_left_time:'プリンター報告値',
+  byte_progress_fallback:'ファイル位置推定（参考）',
+};
+function etaSummary(r){
+  const eta=r?.eta;
+  if(!eta)return '';
+  const parts=[];
+  if(r.elapsed!=null&&r.elapsed>=0.5)parts.push(tr("已用")+' '+duration(r.elapsed));
+  if(eta.pace_factor!=null&&Math.abs(eta.pace_factor-1)>=0.005)parts.push('×'+eta.pace_factor.toFixed(2));
+  if(eta.speed_factor!=null&&Math.abs(eta.speed_factor-1)>=0.01)parts.push(Math.round(eta.speed_factor*100)+'%');
+  return parts.join(' · ');
+}
+function etaTooltip(r){
+  const eta=r?.eta;
+  if(!eta)return '';
+  const lines=[];
+  const src=etaSourceLabel[eta.source]||eta.source||'—';
+  lines.push('推定方式: '+src);
+  if(eta.elapsed_min!=null||eta.estimated_total_min!=null){
+    lines.push('経過: '+duration(eta.elapsed_min)+' / 補正後合計: '+duration(eta.estimated_total_min));
+  }
+  if(eta.slicer_total_min!=null){
+    const rem=eta.slicer_remaining_min!=null?'（残り '+duration(eta.slicer_remaining_min)+'）':'';
+    lines.push('スライサー基準: '+duration(eta.slicer_total_min)+rem);
+  }
+  if(eta.pace_factor!=null){
+    const hist=eta.history_samples?`履歴 ${eta.history_samples} 件: ×${eta.pace_prior?.toFixed(3)??'—'}`:`初期値: ×${eta.pace_prior?.toFixed(3)??'—'}`;
+    const live=eta.pace_live!=null?` / 実測: ×${eta.pace_live.toFixed(3)}（重み ${Math.round((eta.pace_weight||0)*100)}%）`:'';
+    lines.push(`ペース補正: ×${eta.pace_factor.toFixed(3)}（${hist}${live}）`);
+  }
+  if(eta.speed_factor!=null&&Math.abs(eta.speed_factor-1)>=0.01){
+    lines.push(`速度倍率: ${Math.round(eta.speed_factor*100)}%`);
+  }
+  if(eta.time_progress_pct!=null||r.file_progress!=null){
+    const tp=eta.time_progress_pct!=null?eta.time_progress_pct.toFixed(1)+'%':'—';
+    const fp=r.file_progress!=null?r.file_progress.toFixed(1)+'%':'—';
+    lines.push(`進捗: 時間 ${tp} / バイト ${fp}`);
+  }
+  return lines.join('\n');
 }
 function reading(value,suffix=''){return value==null?'—':Math.round(value)+suffix}
 export function labelFor(m){
@@ -201,13 +261,15 @@ function Readout({m,onDiagnose}){
       {job.filament_type ? ` · ${job.filament_type}` : ''}
       {job.color && <span className="filament-dot" style={{backgroundColor: job.color}}/>}
     </small>}
-    {showMetadata&&<div className="percent"><strong>{reading(progress)}</strong><span>%</span></div>}
+    {showMetadata&&<div className="percent" title={r.eta?.time_progress_pct!=null?`時間進捗 ${r.eta.time_progress_pct.toFixed(1)}% · ファイル位置 ${r.file_progress!=null?r.file_progress.toFixed(1)+'%':'—'}`:undefined}><strong>{reading(progress)}</strong><span>%</span></div>}
     {showMetadata&&<div className="print-meta">
       <div><span>{tr("层数")}</span><strong>{reading(r.layer)} <em>/ {reading(r.total_layers)}</em></strong>
         {job?.height_mm!=null&&<small>{job.height_mm.toFixed(1)}{job.object_height_mm?` / ${job.object_height_mm.toFixed(1)}`:''} mm</small>}
       </div>
-      {m.live&&r.remaining!=null&&<><div><span>{tr("剩余")}</span><strong>{duration(r.remaining)}</strong></div>
-        <div><span>{tr("预计完成")}</span><strong>{clock(m.at+r.remaining*60000)}</strong></div></>}
+      {m.live&&r.remaining!=null&&<><div title={etaTooltip(r)||undefined}><span>{tr("剩余")}</span><strong>{duration(r.remaining)}</strong>
+        {etaSummary(r)&&<small>{etaSummary(r)}</small>}
+      </div>
+        <div title={etaTooltip(r)||undefined}><span>{tr("预计完成")}</span><strong>{finishClock(m.at+r.remaining*60000,m.at)}</strong></div></>}
     </div>}
     {note&&<p>{note}</p>}
     {cpNote&&<p role="status">{cpNote}</p>}
@@ -234,6 +296,19 @@ export default function PrinterHome({theme,m,count,onDiagnose}){
     const next=controlMode==='cad'?'standard':'cad';
     setControlMode(next);
     try{localStorage.setItem('printlab-control-mode',next)}catch{}
+  }
+  const [showUnprinted,setShowUnprinted]=useState(()=>{
+    try{
+      const saved=localStorage.getItem('printlab-show-unprinted');
+      return saved===null?true:saved!=='false';
+    }catch{return true}
+  });
+  function toggleUnprinted(){
+    setShowUnprinted(prev=>{
+      const next=!prev;
+      try{localStorage.setItem('printlab-show-unprinted',String(next))}catch{}
+      return next;
+    });
   }
   const [play,setPlay]=useState(()=>!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const camera=m.live&&r.camera&&view==='camera';
@@ -269,6 +344,11 @@ export default function PrinterHome({theme,m,count,onDiagnose}){
               <Layers size={15}/>{tr("透视")}</button>
             {r.camera&&<button aria-pressed={!!camera} disabled={!m.live} onClick={()=>setView('camera')}
               title={tr("按需读取机内快照，设备可能按设置补光")}><Camera size={15}/>{tr("实机画面")}</button>}
+          </div>
+          <div className="view-choice view-options" role="group" aria-label={tr("显示选项")}>
+            <button aria-pressed={showUnprinted} disabled={!!camera||scan} onClick={toggleUnprinted}
+              title={showUnprinted?tr("隐藏未打印的半透明部分"):tr("半透明显示尚未打印的模型部分")}>
+              {showUnprinted?<Eye size={15}/>:<EyeOff size={15}/>}{tr("未打印半透明")}</button>
             <button aria-pressed={controlMode==='cad'} onClick={toggleControlMode}
               title={controlMode==='cad'?'CAD操作: ホイール押込みドラッグ=移動 / 右ドラッグ=回転 / ホイール=ズーム':'通常操作: 左ドラッグ=回転 / ホイール押込み・右ドラッグ=移動 / ホイール=ズーム'}>
               {controlMode==='cad'?'CAD':'標準'}</button>
@@ -282,7 +362,7 @@ export default function PrinterHome({theme,m,count,onDiagnose}){
           <Suspense fallback={<div className="cabin-message">{tr("载入视图…")}</div>}>
             <PrinterCabin key={job?.url||'empty'} job={job} state={r.state} theme={theme} machine={machine}
               model={r.model||''} progress={r.progress} temperatures={r.temperatures}
-              printing={printing} play={play} transparent={scan} controlMode={controlMode} onPhase={setPhase}/>
+              printing={printing} play={play} transparent={scan} showUnprinted={showUnprinted} controlMode={controlMode} onPhase={setPhase}/>
           </Suspense>}
         <Readout m={m} onDiagnose={onDiagnose}/>
         {!camera&&showing&&<div className="cabin-caption">

@@ -1,39 +1,39 @@
-# Creality Hi Final Manufacturing Review
+# Creality Hi 最終製造レビュー
 
-- **Project ID / Name:** {{project_name}}
-- **Revision:** `vNNN`
-- **Target Printer:** Creality Hi (`260 × 260 × 300 mm`, `0.4 mm` nozzle, Klipper)
-- **Build Plate:** `Epoxy Resin Plate` (confirm physical plate is clean and oil-free before print)
-- **Feeding Route:** `External Spool` / `CFS Slot #` *(Note: TPU 95A MUST use External Spool)*
+- **プロジェクト ID / 名称:** {{project_name}}
+- **リビジョン:** `vNNN`
+- **対象プリンター:** Creality Hi（`260 × 260 × 300 mm`、`0.4 mm` ノズル、Klipper）
+- **ビルドプレート:** `Epoxy Resin Plate`（印刷前にプレート清掃・脱脂・空置を確認）
+- **給紙経路:** `外部スプール` / `CFS スロット #` *(注意：TPU 95A は外部スプール専用・CFS 厳禁)*
 
-## 1. SolidCraft CAD Checks
-- [ ] All bodies are closed, watertight solids (`inspect.interference {}` has 0 unintended overlaps)
-- [ ] Critical clearances verified against Creality Hi tolerance table (`+0.20–0.30 mm` sliding, M-bolt holes oversized)
-- [ ] Minimum wall thickness verified (`≥ 1.2 mm` shell / `≥ 1.6 mm` structural)
-- [ ] Print orientation avoids weak Z-layer shear on load-bearing tabs; nut pockets face `+Z`
-- [ ] Base `0.3 mm` chamfer / `R ≥ 4 mm` anti-warp fillets applied where appropriate
-- [ ] Parameter rebuild check passed after changing key user parameter(s)
+## 1. SolidCraft CAD チェック
+- [ ] 全ボディが閉じたソリッドで、`inspect.interference {}` の意図しない干渉が 0 件
+- [ ] 重要クリアランスを Creality Hi 公差基準で検証済み（摺動 `+0.20–0.30 mm`、M ボルト穴の拡大補正など）
+- [ ] 最小肉厚を確認済み（外殻 `≥ 1.2 mm` / 構造部 `≥ 1.6 mm`）
+- [ ] 荷重部に弱い Z 層間せん断がかからない造形向きで、六角ナットポケットは `+Z` 上向き
+- [ ] 必要に応じて底面 `0.3 mm` 面取り / 角反り対策 `R ≥ 4 mm` フィレットを適用済み
+- [ ] 主要ユーザーパラメータ変更後のリビルド確認に合格
 
-## 2. PrintLab Revision & Visual Verification
-- [ ] Frozen in PrintLab via `printlab solidcraft import` (`Exports/vNNN/build.json` `verified: true`)
-- [ ] Visually inspected `Preview/vNNN/cover.png`, `front.png`, `right.png`, `top.png`
-- [ ] Non-printed fasteners/hardware synced in `printlab shop` if applicable
+## 2. PrintLab リビジョン・外観確認
+- [ ] `printlab solidcraft import` でリビジョン凍結済み（`Exports/vNNN/build.json` の `verified: true`）
+- [ ] `Preview/vNNN/cover.png` / `front.png` / `right.png` / `top.png` を目視確認済み
+- [ ] 該当する場合は市販金物を `printlab shop` と同期済み
 
-## 3. Creality Print 7.x / 8.x `.3mf` Audit
-- **Process Role (`--role`):** `petg_structural` / `petg_precision` / `petg_enclosure` / `pla_jig` / `pla_fast` / `tpu_flexible` / `abs_enclosure`
-- **Filament Preset:** `<Vendor> <Series> <Color> @Creality Hi 0.4 nozzle`
-- **Hole Compensation (`xy_hole_compensation`):** `+0.05 mm` (PETG/TPU) / `+0.08 mm` (PLA jig)
-- **Seam (`seam_position:seam_slope_type`):** `aligned:none` / `aligned:external` / `aligned:all` / `back:none` *(strict Creality Print enum only)*
-- **Supports:** OFF (preferred) or `tree(auto)` + `tree_slim` (PETG Z=`0.22`/XY=`0.40`, PLA Z=`0.20`/XY=`0.35`)
-- [ ] `printlab creality audit-3mf` returned `total_errors = 0`, `total_warnings = 0`
-- [ ] CAD-to-3MF volume diff `≤ 0.5%`
-- [ ] Bed centered around `(130.0, 130.0)`, `Z_min = 0.0`, edge margin `≥ 10 mm`, part gap `≥ 8 mm` (or `≥ 10 mm` with brim/supports)
-- [ ] Top-down `*.layout.png` visually confirmed
+## 3. Creality Print 7.x / 8.x `.3mf` 監査
+- **プロセスロール (`--role`):** `petg_structural` / `petg_precision` / `petg_enclosure` / `pla_jig` / `pla_fast` / `tpu_flexible` / `abs_enclosure`
+- **フィラメントプリセット:** `<メーカー> <シリーズ> <色> @Creality Hi 0.4 nozzle`
+- **穴収縮補正 (`xy_hole_compensation`):** `+0.05 mm`（PETG/TPU） / `+0.08 mm`（PLA 治具）
+- **シーム (`seam_position:seam_slope_type`):** `aligned:none` / `aligned:external` / `aligned:all` / `back:none` *(Creality Print 有効 Enum のみ)*
+- **サポート:** なし（推奨）または `tree(auto)` + `tree_slim`（PETG Z=`0.22`/XY=`0.40`、PLA Z=`0.20`/XY=`0.35`）
+- [ ] `printlab creality audit-3mf` が `total_errors = 0`・`total_warnings = 0`
+- [ ] CAD と 3MF の体積誤差が `≤ 0.5%`
+- [ ] ビルドプレート中央 `(130.0, 130.0)` 配置、`Z_min = 0.0`、端余白 `≥ 10 mm`、パーツ間隔 `≥ 8 mm`（ブリム／サポート時は `≥ 10 mm`）
+- [ ] ビルドプレートプレビュー `*.layout.png` を目視確認済み
 
-## 4. Test Piece & Physical Acceptance
-- [ ] Test coupon printed & caliper-checked (record actual mm vs target mm below)
-- [ ] Physical fit, support removal, strength, and appearance confirmed by operator before marking `passed`
+## 4. テストピース・実物検収
+- [ ] テストピースを印刷しノギス実測済み（目標値 vs 実測 mm を下記に記録）
+- [ ] 実物の嵌合・サポート剥離・強度・外観を確認してから `passed` に更新
 
-### Notes & Measurements
-- Measured fit / caliper notes:
-- Next revision delta (if `needs_changes`):
+### 実測メモ・次回変更点
+- 実測嵌合／ノギス記録：
+- 次リビジョン差分（`needs_changes` の場合）：

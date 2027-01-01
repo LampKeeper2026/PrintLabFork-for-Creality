@@ -66,7 +66,7 @@ function makeInfillCapTexture(solidColor){
   return tex;
 }
 
-function attachPlate(model, rig, layout, light, known, initialColor){
+function attachPlate(model, rig, layout, light, known, initialColor, initialUnprinted=true){
   const {cx,cy,width,depth,height,local}=layout;
   const lower = new T.Plane(new T.Vector3(0,-1,0),0);
   const upper = new T.Plane(new T.Vector3(0,1,0),0);
@@ -84,7 +84,8 @@ function attachPlate(model, rig, layout, light, known, initialColor){
   model.traverse(mesh=>{if(mesh.isMesh)meshes.push(mesh)});
   const scan=scanMaterial(light),outlines=[];
   const solidColor=new T.Color(initialColor||'#FF7A00');
-  const ghostColor=new T.Color(light?0x58796d:0xa7bec9);
+  const ghostColor=solidColor.clone().lerp(new T.Color(light?0xd8e5e1:0xd6eaf2),0.58);
+  const ghostEmissive=solidColor.clone().lerp(new T.Color(0xffffff),0.65);
   const capTex=makeInfillCapTexture(solidColor);
   const capW=Math.max(4,bounds.max.x-bounds.min.x+8);
   const capD=Math.max(4,bounds.max.z-bounds.min.z+8);
@@ -131,10 +132,12 @@ function attachPlate(model, rig, layout, light, known, initialColor){
 
     const ghost=mesh.clone(false);
     ghost.castShadow=false;ghost.receiveShadow=false;ghost.renderOrder=4;
+    ghost.visible=initialUnprinted!==false;
     ghost.material=new T.MeshStandardMaterial({
       flatShading:!hadNormals,color:ghostColor,
-      roughness:0.65,metalness:0.02,
-      clippingPlanes:[upper],transparent:true,opacity:light?.22:.14,side:T.FrontSide,depthWrite:false,
+      emissive:ghostEmissive,emissiveIntensity:light?0.04:0.10,
+      roughness:0.58,metalness:0.02,
+      clippingPlanes:[upper],transparent:true,opacity:light?.30:.26,side:T.FrontSide,depthWrite:false,
     });
     let ghostEdge=null;
     if(layout.isCreality){
@@ -143,7 +146,7 @@ function attachPlate(model, rig, layout, light, known, initialColor){
         ghostEdge=new T.LineSegments(
           new T.EdgesGeometry(mesh.geometry,32),
           new T.LineBasicMaterial({
-            color:light?0x1f5f4e:0x8be2c4,transparent:true,opacity:0.28,
+            color:light?0x1f5f4e:0x8be2c4,transparent:true,opacity:light?0.36:0.40,
             clippingPlanes:[upper],depthWrite:false,
           })
         );
@@ -195,7 +198,7 @@ function attachPlate(model, rig, layout, light, known, initialColor){
     line.geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));
     line.visible=points.length>0;
   }
-  let transparent=false,lastLayer=null;
+  let transparent=false,unprintedVisible=initialUnprinted!==false,lastLayer=null;
   function show(enabled){
     if(enabled===transparent)return;
     transparent=enabled;
@@ -215,12 +218,21 @@ function attachPlate(model, rig, layout, light, known, initialColor){
     }
     const showCap=!enabled && capActive;
     parts.forEach(({mesh,stencilBack,stencilFront,ghost,xray})=>{
-      mesh.visible=ghost.visible=!enabled;
+      mesh.visible=!enabled;
+      ghost.visible=!enabled && unprintedVisible;
       stencilBack.visible=stencilFront.visible=showCap;
       xray.visible=enabled;
     });
     cap.visible=showCap;
     inner.visible=supports.visible=enabled;
+  }
+  function setUnprinted(enabled){
+    const next=enabled!==false;
+    if(next===unprintedVisible)return;
+    unprintedVisible=next;
+    parts.forEach(({ghost})=>{
+      ghost.visible=!transparent && unprintedVisible;
+    });
   }
   let capActive=false;
   function update(job,state){
@@ -264,7 +276,7 @@ function attachPlate(model, rig, layout, light, known, initialColor){
     trail.geometry.setDrawRange(0,count);
     trail.visible=count>0;
   }
-  return {update,show,highlight,bounds};
+  return {update,show,setUnprinted,highlight,bounds};
 }
 
 function createStage(host,light,machine,modelName,onFailure){
@@ -444,15 +456,19 @@ function createStage(host,light,machine,modelName,onFailure){
   return {
     update(next){
       if(dead)return;
-      const {job,state,machine,printing,transparent,play,controlMode}=next;
+      const {job,state,machine,printing,transparent,showUnprinted,play,controlMode}=next;
       applyControlMode(controlMode||'standard');
       current=next;
+      const wantUnprinted=showUnprinted!==false;
       const changed=plate?.update(job,state);
       if(changed){
         trace=track(job.segments);
         elapsed=previous=0;
         lastPose=null;
         renderer.shadowMap.needsUpdate=true;
+      }
+      if(plate){
+        plate.setUnprinted(wantUnprinted);
       }
       if(plate&&scan!==transparent){
         scan=transparent;plate.show(scan);rig.transparent(scan);
@@ -469,6 +485,7 @@ function createStage(host,light,machine,modelName,onFailure){
       if(printing&&state==='RUNNING'&&!trace.moves.length&&!machine.position_mm)source='sweep';
       running=printing&&state==='RUNNING'&&play!==false;
       canvas.dataset.view=scan?'transparent':'solid';
+      canvas.dataset.unprinted=String(wantUnprinted);
       canvas.dataset.source=source;
       canvas.dataset.playing=String(running);
       canvas.dataset.interior=String(scan?job?.interior?.length||0:0);
@@ -486,7 +503,7 @@ function createStage(host,light,machine,modelName,onFailure){
       });
       const result=await new GLTFLoader(manager).parseAsync(await response.arrayBuffer(),'');
       if(dead){free(result.scene);return}
-      try{plate=attachPlate(result.scene,rig,layout,light,machine,current?.job?.color)}
+      try{plate=attachPlate(result.scene,rig,layout,light,machine,current?.job?.color,current?.showUnprinted!==false)}
       catch(error){free(result.scene);throw error}
     },
     dispose(){
@@ -538,7 +555,7 @@ export default function PrinterCabin(props){
   useEffect(() => {
     host.current?.querySelector('canvas')?.setAttribute('aria-label', tr("打印机三维视图，可拖动或用方向键旋转，用滚轮或加减键缩放"));
   });
-  useEffect(()=>stage.current?.update(props),[job,props.state,machine,props.progress,props.temperatures,props.play,props.transparent,props.printing,props.controlMode]);
+  useEffect(()=>stage.current?.update(props),[job,props.state,machine,props.progress,props.temperatures,props.play,props.transparent,props.showUnprinted,props.printing,props.controlMode]);
   return <div className="cabin-wrap" data-phase={phase}>
     <div ref={host} className="cabin-host" hidden={phase==='fallback'||phase==='failed'}/>
     {phase==='loading'&&<span className="cabin-message">{tr("读取当前切片…")}</span>}

@@ -26,11 +26,29 @@ license: PolyForm Noncommercial 1.0.0 for PrintLab workflow integration (persona
 
 | ツール | ライセンス | 用途ルール |
 |---|---|---|
-| **PrintLab** (`AFangTeam/PrintLab` / `LampKeeper2026/PrintLab`) | **PolyForm Noncommercial 1.0.0** | **個人・学習・研究・非商用 DIY のみ許可**。商用製品開発には AFangTeam の別途許諾が必要。 |
+| **PrintLab** (`AFangTeam/PrintLab` / `LampKeeper2026/PrintLabFork-for-Creality`) | **PolyForm Noncommercial 1.0.0** | **個人・学習・研究・非商用 DIY のみ許可**。商用製品開発には AFangTeam の別途許諾が必要。 |
 | **SolidCraft** (`tangency-labs/solidcraft`) | Apache-2.0 / MIT | 個人・商用ともに利用可。 |
 | **creality-hi-3mf-builder**（グローバルスキル） | 自作ツール | 個人・商用ともに利用可。 |
 
 > **商用案件（販売・業務利用）の場合は PrintLab ワークベンチを使わず**、`SolidCraft MCP` + `creality-hi-3mf-builder` 単体ルートに切り替えること。個人・研究・DIY 案件では本スキル全工程をフル活用する。
+
+---
+
+## 0.5 SolidCraft 正本（Single Source of Truth）原則（厳守）
+
+- **モデルの正本（正解）は常に SolidCraft（`.sc`）** とする。`.3mf`・`Exports/`・`Preview/`・PrintLab プロジェクト（`Print/CrealityHi/`・`project.json`・`build.json`・各 `.md`）はすべて SolidCraft から派生する成果物であり、**整合性エラーが見つかった場合は SolidCraft を無断で改変せず、`.3mf` と PrintLab 側を SolidCraft に合わせて修正・再生成・同期する**こと。
+- **複数 `.sc` 間で差分がある場合のガード**: 統合アセンブリ `.sc` と個別造形用部品 `.sc`（例：面取り付・更新日時差）に形状・体積差がある場合は、どちらかを無断で上書きせず、双方の寸法・体積・更新日時・面取り有無・エラー有無を数値提示してユーザーへ正本を確認する。
+- **整合性監査の必須 6 チェック**:
+  1. **`solidcraft-live` 未保存差分の確認**: ライブ接続時は `inspect_design` で `dirty` とディスク `.sc` とのタイムライン／ボディ数差分を確認する（市販金物など非 3DP ボディの混在も区別する）。
+  2. **`.sc` ⇄ `.3mf` 体積突合とタイムライン健全性**: `solidcraft-cli eval` で B-rep 体積・エラー 0 を確認し、`.3mf` 各パーツ体積と突合する（許容誤差 `≤ 0.5%`）。
+  3. **ワークスペース `.3mf` ⇄ PrintLab `.3mf` の SHA-256・番号重複・登録漏れ確認**: 改番（例：プレート番号衝突解消）の反映漏れ、新規プレートの PrintLab プロジェクト未登録、孤立・欠落ファイルを 0 件にする。
+  4. **不変リビジョンと無損失検証**: 向き最適化や `.3mf` 再出力時は過去リビジョンを上書きせず新リビジョン（`v002` 等）として凍結し、体積差 `≤ 0.01%`・`.layout.png`・`Preview/vNNN/`・`decisions.md` を同期する。
+  5. **PrintLab Studio `3D ASSEMBLY LOCATOR` の同期**: 統合アセンブリ `.sc`（例：`Creality_Hi_Full_Assembly_AllInOne_v004.sc`）を更新した場合は、個別 `.3mf` だけでなく `scripts/build_assembly_locator_glb.py --allinone-sc ...` で `Harness/studio/public/models/creality-hi-assembly.glb` を再生成し、`AssemblyLocator.jsx`（新規 `P0xx` ゾーン・治具リスト・注記）と `dist/` ビルドまで一括同期して目視確認する。
+  6. **フィラメント色・材質変更時の全画面同期チェック**:
+     - `.3mf` の色正本は `Metadata/project_settings.config`（`filament_colour` / `default_filament_colour`）と `3D/3dmodel.model`（`<basematerials displaycolor>`）の両方を一致させる（既存 `.3mf` の色・フィラメント更新時は `build_creality_3mf.py update` が双方を自動同期する）。
+     - 材質・色変更時は新リビジョン（`vNNN`）で `.3mf`（ファイル名サフィックス `_PETG` / `_TPU` 等も整合）を再生成し、`scripts/render_creality_plate_previews.py --projects <PID>` で `Print/CrealityHi/*.layout.png` の 3D プレートプレビューを再描画する（`Preview/vNNN/` 4面 PNG・`tags.json`・`decisions.md` も同期）。
+     - PrintLab 右側 `3D ASSEMBLY LOCATOR`（`AssemblyLocator.jsx`）が `.3mf` 由来の `project.filament.primary_colour` を自動反映することを確認する。**未選択時および選択時（`isSel`）の両方**で実色（例: 黒 TPU `#1E1E1E` は黒、白 PETG `#FFFFFF` は白）が表示され、ハードコード固定色や選択時オレンジ塗り潰しになっていないこと、および HUD/コールアウトのカラースウォッチが最新 `.3mf` と一致することを目視確認する（`Harness/studio/src/` を変更した場合は `npm run build` で `dist/` 同期）。
+     - `/api/overview` の対象プロジェクト `filament.primary_colour` が最新 `.3mf` と一致していることを確認する。
 
 ---
 
@@ -41,7 +59,7 @@ license: PolyForm Noncommercial 1.0.0 for PrintLab workflow integration (persona
   - ローカル既定パス例: `L:\システム開発\3Dプリンタ製品設計スキル生成\PrintLab`
   - Windows CLI: `powershell -NoProfile -ExecutionPolicy Bypass -File .\Harness\bin\printlab.ps1`
   - macOS CLI: `./Harness/bin/printlab`
-  - GitHub フォーク: `https://github.com/LampKeeper2026/PrintLab`
+  - GitHub フォーク: `https://github.com/LampKeeper2026/PrintLabFork-for-Creality`
 - **SolidCraft**:
   - ライブ接続（画面を見ながら対話設計）: MCP `solidcraft-live` / `solidcraft`（`solidcraft --control 27878`）
   - ヘッドレス検証・エクスポート・4面レンダリング: `solidcraft-cli`（`printlab solidcraft ...` が自動呼び出し、**Blender 不要**）
@@ -65,7 +83,7 @@ iex "$PL creality filaments"
 iex "$PL context P001"
 ```
 
-- SolidCraft がライブ起動中なら `inspect_design {"measure":false,"sketches":false}` で接続を確認する。
+- SolidCraft がライブ起動中なら `inspect_design {"measure":false,"sketches":false}` で接続と `dirty`（未保存変更）有無を確認する。
 - **未確認の寸法や現物仕様を推測で決めない**。特に「相手部品の実測値（パイプ径・板厚・有孔ボード穴径/ピッチ・ネジ規格・ケーブル径）」は必ずユーザーに確認するか、明確な仮定値として `brief.md` に記録する。
 
 ---
@@ -127,7 +145,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Harness\bin\printlab.ps1 s
 ```
 
 - 生成された `Preview/v001/{cover,front,right,top}.png` を必ず `read_file` で目視確認し、対称性・見た目・干渉・印刷向きに違和感がないかユーザーへ共有する。
-- ユーザーから「根元をもっと太く」「上下対称に」「見た目がダサいから面取りして」といった定性フィードバックが来たら、素直にパラメータ＆形状を改善して **新しいリビジョン `v002`** として凍結する（過去リビジョンは絶対上書きしない）。
+- ユーザーから「根元をもっと太く」「上下対称に」「見た目がダサいから面取りして」といった定性フィードバックが来たら、まず **正本である SolidCraft（`.sc`）側** でパラメータ＆形状を改善し、**新しいリビジョン `v002`** として凍結する（過去リビジョンは絶対上書きしない）。
 
 ### Step 4: 試し刷りテストピース（重要嵌合がある場合）
 大型品やタイトな嵌合（クランプ・有孔ボードフック・ギア・ネジ・圧入ソケット）は、いきなり本品全体を刷らず **同一 SolidCraft マスターパラメータから切り出した小型テストクーポン（10〜20 分で印刷可能）** を先に作成・印刷してノギス実測＆現物合わせする。
@@ -150,8 +168,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Harness\bin\printlab.ps1 c
   1. `audit.ok == true`（`total_errors == 0`, `total_warnings == 0`）
   2. ビルドプレート中央 **`(130.0, 130.0)`** 配置・`Z_min = 0.0` 接地・端余白 `≥ 10 mm`・パーツ間隔 `≥ 8 mm`（ブリム/サポート時 `≥ 10 mm`）
   3. **`seam_slope_type` 厳密 Enum**（`"none"` / `"external"` / `"all"` のみ。OrcaSlicer 系の `"contour"` 等は禁止）
-  4. **CAD vs 3MF 体積誤差 `≤ 0.5%`**（`cad_volumes.json` と自動照合）
-  5. 出力された `*.layout.png` を `read_file` で目視確認する。
+  4. **CAD vs 3MF 体積誤差 `≤ 0.5%`**（正本 SolidCraft の `cad_volumes.json` と自動照合。不整合時は `.3mf` と PrintLab 側を再生成・同期し、SolidCraft 側を逆修正しない）
+  5. **ワークスペース `.3mf` と PrintLab `Print/CrealityHi/*.3mf` の SHA-256 完全一致**・プレート番号重複 0・未登録プレート 0
+  6. 出力された `*.layout.png` を `read_file` で目視確認する。
 - **複数パーツの反転・複製・精密座標指定・カスタムフィラメント新規登録** が必要な場合は、併用スキル `creality-hi-3mf-builder`（`build_creality_3mf.py build-manifest` / `manage_creality_filaments.py`）を使用する。
 - **CFS 多色印刷時の最適化**: 1 個ずつ印刷するとパージ（poop）比率が跳ね上がるため、260×260 プレートに複数個まとめ配置し、Creality Print 側でフラッシュ係数を見直す。
 

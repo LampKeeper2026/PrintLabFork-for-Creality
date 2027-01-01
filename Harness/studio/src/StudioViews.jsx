@@ -1,12 +1,13 @@
 import {t as tr, getLanguage, translateTagLabel, formatMonth, formatDate} from './i18n.js';
 import React, { useState } from 'react';
-import { Star, Search, List, Grid2X2, FolderTree, Plus, ChevronRight } from 'lucide-react';
+import { Star, Search, List, Grid2X2, FolderTree, Plus, ChevronRight, Check, Weight } from 'lucide-react';
 import { requestJson } from './request-json';
-import { estimateDuration, estimateWeight, materialEnglishLabel } from './presentation';
+import { estimateDuration, estimateWeight, formatFilamentGrams, filamentTooltip, materialEnglishLabel } from './presentation';
 import { MaterialInventory } from './Materials';
 import CopyAgent from './CopyAgent';
 import Favorites from './Favorites';
 import ProjectTree from './ProjectTree';
+import FilamentGroupSummary from './FilamentGroupSummary';
 
 export async function post(path, body) {
   const session = await requestJson('/api/prepared/session');
@@ -91,24 +92,39 @@ const Context = React.createContext(null);
 export function Catalogue({ refresh, enabled, children }) {
   const [models, setModels] = useState(null),
     [stars, setStars] = useState(null),
+    [printedState, setPrintedState] = useState(null),
     [error, fail] = useState(''),
-    [busy, lock] = useState(false);
+    [busy, lock] = useState(false),
+    [printedBusy, setPrintedBusy] = useState(false);
   const sequence = React.useRef(0);
+  const printedSequence = React.useRef(0);
+  const modelsSequence = React.useRef(0);
+  const reloadModels = React.useCallback(() => {
+    const mn = ++modelsSequence.current;
+    requestJson('/api/models')
+      .then((x) => mn === modelsSequence.current && setModels(x))
+      .catch(() => {});
+  }, []);
   React.useEffect(() => {
     if (!enabled) return;
-    let live = true,
-      generation = 0;
+    let live = true;
     function load() {
       const n = ++sequence.current,
-        batch = ++generation;
+        pn = ++printedSequence.current,
+        mn = ++modelsSequence.current;
       fail('');
       requestJson('/api/stars')
         .then((x) => {
           if (live && n === sequence.current) setStars(x);
         })
         .catch((e) => live && fail(e.message));
+      requestJson('/api/printed')
+        .then((x) => {
+          if (live && pn === printedSequence.current) setPrintedState(x);
+        })
+        .catch((e) => live && fail(e.message));
       requestJson('/api/models')
-        .then((x) => live && batch === generation && setModels(x))
+        .then((x) => live && mn === modelsSequence.current && setModels(x))
         .catch((e) => live && fail(e.message));
     }
     load();
@@ -132,6 +148,21 @@ export function Catalogue({ refresh, enabled, children }) {
       lock(false);
     }
   }
+  async function togglePrinted(kind, key, nextPrinted) {
+    setPrintedBusy(true);
+    printedSequence.current++;
+    try {
+      const data = await post('/api/printed', { kind, key, printed: Boolean(nextPrinted) });
+      printedSequence.current++;
+      setPrintedState(data.state);
+      reloadModels();
+      fail('');
+    } catch (e) {
+      fail(e.message);
+    } finally {
+      setPrintedBusy(false);
+    }
+  }
   return (
     <Context.Provider
       value={{
@@ -139,14 +170,44 @@ export function Catalogue({ refresh, enabled, children }) {
         models,
         setModels,
         stars,
+        printedState,
         busy,
+        printedBusy,
         toggle,
+        togglePrinted,
         has: (kind, key) => stars?.[kind + 's'].includes(key),
+        isPrinted: (kind, key) => Boolean(printedState?.[kind + 's']?.includes(key)),
       }}
     >
       {enabled && error && <p role="alert">{error}</p>}
       {children}
     </Context.Provider>
+  );
+}
+export function PrintedCheckbox({ kind = 'project', entity, compact = false, showLabel = true, className = '' }) {
+  const { printedState, isPrinted, printedBusy, togglePrinted } = React.useContext(Context);
+  const checked = !!isPrinted(kind, entity);
+  const label = checked ? tr('印刷済') : tr('印刷済');
+  const ariaLabel = checked ? `${entity} の印刷済みチェックを解除` : `${entity} を印刷済みにする`;
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      title={checked ? '印刷済（クリックで解除）' : '手動で印刷済みにチェック'}
+      disabled={!printedState || printedBusy}
+      className={`printed-check${checked ? ' is-checked' : ''}${compact ? ' is-compact' : ''}${className ? ' ' + className : ''}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        togglePrinted(kind, entity, !checked);
+      }}
+    >
+      <span className="printed-check-box" aria-hidden="true">
+        {checked && <Check size={11} strokeWidth={3} />}
+      </span>
+      {showLabel && <span className="printed-check-text">{label}</span>}
+    </button>
   );
 }
 export function StarButton({ kind = 'project', entity }) {
@@ -213,9 +274,39 @@ function External({ m, refresh, go }) {
     </div>
   );
 }
+const printStatusLabels = {
+  get completed() { return tr('已完成'); },
+  get printing() { return tr('正在打印'); },
+  get paused() { return tr('已暂停'); },
+  get failed() { return tr('失败'); },
+  get cancelled() { return tr('已取消'); },
+  get unresolved() { return tr('待核实'); },
+};
+const manualKindLabels = {
+  get project() { return tr('项目'); },
+  get revision() { return tr('版本'); },
+  get plate() { return tr('分盘'); },
+};
+const weightBasisLabels = {
+  get moonraker_gcode_density() { return tr('gcode密度から算出'); },
+  get moonraker_material_estimated() { return tr('材質密度による推定'); },
+  get bambuddy_record_not_weighed() { return tr('非称重记录'); },
+};
 const parent = (m) => '#/projects/' + m.project_id + (m.revision ? '/' + m.revision : '');
 function ModelDetailDrawer({ m, Modal, Cover, close, ...actions }) {
   const rev = m.entity_kind === 'revision';
+  const statusText = m.status
+    ? `${printStatusLabels[m.status] || m.status}${m.progress != null ? ` · ${m.progress}%` : ''}`
+    : null;
+  const weightText = estimateWeight(m.reported_weight_grams);
+  const weightBasis = m.weight_basis ? weightBasisLabels[m.weight_basis] : null;
+  const sourceLabel = m.makerworld_url ? (
+    <a className="text-link" href={m.makerworld_url} target="_blank" rel="noreferrer">
+      MakerWorld ↗
+    </a>
+  ) : (
+    m.launch_app || (m.printer_name ? m.printer_name : (m.external ? tr("外部印刷") : tr("工作台")))
+  );
   return (
     <div className="drawer model-info">
       <Modal title={tr("模型详情")} onClose={close}>
@@ -227,24 +318,20 @@ function ModelDetailDrawer({ m, Modal, Cover, close, ...actions }) {
           <Cover project={{ name: m.name, cover_url: rev ? m.cover_url : m.preview_url }} />
         </div>
         {m.preview_kind === 'archive_thumbnail' && <small>{tr('存档缩略图')}</small>}
+        {m.preview_kind === 'reference_plate' && <small>{tr('配置板预览')}</small>}
+        {m.preview_kind === 'reference_model' && <small>{tr('原模型参考')}</small>}
         <h3>{tr("标签管理")}</h3>
         <TagEditor kind={rev ? 'revision' : 'print'} entity={rev ? m.key : m.id} tags={m.tags} />
         {!rev && (
           <dl>
             {[
+              [tr("打印状态"), statusText],
+              ...(m.failure_reason ? [[tr("失败原因"), m.failure_reason]] : []),
               [tr("打印时间"), date(m)],
               [tr("打印耗时"), estimateDuration(m.duration_seconds)],
-              [tr("记录用料"), estimateWeight(m.reported_weight_grams)],
-              [
-                tr("来源"),
-                m.makerworld_url ? (
-                  <a className="text-link" href={m.makerworld_url} target="_blank" rel="noreferrer">
-                    MakerWorld ↗
-                  </a>
-                ) : (
-                  m.launch_app || (m.external ? 'Handy' : tr("工作台"))
-                ),
-              ],
+              [tr("记录用料"), weightText ? (weightBasis ? `${weightText}（${weightBasis}）` : weightText) : null],
+              ...(m.job_name && m.job_name !== m.name ? [[tr("G-code 文件"), m.job_name]] : []),
+              [tr("来源"), sourceLabel],
             ].map(([key, value]) => (
               <div key={key}>
                 <dt>{key}</dt>
@@ -365,13 +452,18 @@ export function Projects({ tab, overview, params, groups, records, open, idea, r
   const [q, query] = useState(''),
     [view, setView] = useState(tab === 'projects' ? 'tree' : 'grid'),
     [filter, select] = useState(0),
+    [printScope, setPrintScope] = useState('all'),
+    [visibleCount, setVisibleCount] = useState(60),
     [detail, show] = useState(null);
   const effectiveView = tab !== 'projects' && view === 'tree' ? 'grid' : view;
   const list = effectiveView === 'list';
   const showTree = tab === 'projects' && effectiveView === 'tree';
-  const { models, has } = React.useContext(Context);
+  const { models, has, isPrinted } = React.useContext(Context);
   const [selected, setSelected] = useState([]),
     [expanded, expand] = useState(false);
+  React.useEffect(() => {
+    setVisibleCount(60);
+  }, [tab, filter, printScope, q, selected.join('|')]);
   const toggle = (t) =>
     setSelected((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
   const matches = (row) => selected.every((t) => row.tags?.some((x) => x.name === t));
@@ -393,30 +485,53 @@ export function Projects({ tab, overview, params, groups, records, open, idea, r
     visible = fav ? projects : projects.filter((p) => p.status !== 'archived');
   const old = records.filter((x) => x.state !== 'prepared' && (!scope || scope === x.project_id));
   const printed = models?.printed || [],
+    manualPrinted = models?.manual_printed || [],
     revisions = models?.revisions || [];
-  const entries = (
+  const isManualTab = tab === 'models' && filter === 1;
+  const isRevisionTab = tab === 'models' && filter === 2;
+  const matchesPrintScope = (m) => {
+    if (printScope === 'linked') return !m.external;
+    if (printScope === 'external') return Boolean(m.external);
+    if (printScope === 'completed') return m.status === 'completed';
+    if (printScope === 'issues') return ['failed', 'cancelled', 'unresolved', 'printing', 'paused'].includes(m.status);
+    return true;
+  };
+  const allEntries = (
     project
       ? []
       : fav
         ? filter === 0 || filter === 2
           ? [...printed.filter((m) => has('print', m.id)), ...revisions.filter((m) => has('revision', m.key))]
           : []
-        : filter
+        : filter === 2
           ? revisions
-          : [...printed].sort((a, b) => stamp(b) - stamp(a))
+          : filter === 1
+            ? manualPrinted
+            : [...printed].sort((a, b) => stamp(b) - stamp(a)).filter(matchesPrintScope)
   ).filter(
-    (m) => matches(m) && match(m.name, m.project_id, m.project_name, m.revision, m.color_name, m.job_name),
+    (m) => matches(m) && match(m.name, m.project_id, m.project_name, m.revision, m.color_name, m.job_name, m.plate_name, m.summary),
   );
+  const entries = tab === 'models' && filter === 0 ? allEntries.slice(0, visibleCount) : allEntries;
+  const remainingCount = tab === 'models' && filter === 0 ? Math.max(0, allEntries.length - entries.length) : 0;
   const filters = project
     ? []
     : fav
       ? [tr("全部"), tr("项目"), tr("模型"), tr("灵感")]
-      : [tr("已打印模型 ({0})", printed.length), tr("设计版本 ({0})", revisions.length)];
+      : [
+          tr("已打印模型 ({0})", printed.length),
+          tr("手动已打印 ({0})", manualPrinted.length),
+          tr("设计版本 ({0})", revisions.length),
+        ];
   const grid = 'works' + (list ? ' rows' : '');
   const counts = new Map();
-  for (const row of project ? overview.projects : filter ? revisions : printed)
+  const cloudSource = project ? overview.projects : isRevisionTab ? revisions : isManualTab ? manualPrinted : printed;
+  for (const row of cloudSource)
     for (const { name } of row.tags || []) counts.set(name, (counts.get(name) || 0) + 1);
   const cloud = [...counts].sort((a, b) => b[1] - a[1]);
+  const linkedCount = printed.filter((m) => !m.external).length;
+  const externalCount = printed.filter((m) => m.external).length;
+  const completedCount = printed.filter((m) => m.status === 'completed').length;
+  const issueCount = printed.filter((m) => ['failed', 'cancelled', 'unresolved', 'printing', 'paused'].includes(m.status)).length;
   function chips(row, kind, key) {
     if (fav) return null;
     return (
@@ -450,9 +565,11 @@ export function Projects({ tab, overview, params, groups, records, open, idea, r
     }
   function card(p) {
     const plates = groups.get(p.id),
-      count = models?.print_counts_by_project[p.id];
+      count = models?.print_counts_by_project[p.id],
+      checked = isPrinted('project', p.id),
+      filTxt = formatFilamentGrams(p.filament?.estimated_grams);
     return (
-      <article className="work" key={p.id}>
+      <article className={`work${checked ? ' is-printed' : ''}`} key={p.id}>
         <a href={'#/projects/' + p.id}>
           <div className="plinth" style={background(p.cover_url)}>
             <Cover project={p} />
@@ -475,22 +592,96 @@ export function Projects({ tab, overview, params, groups, records, open, idea, r
                 .filter(Boolean)
                 .join(' · ')}
             </small>
+            {filTxt && (
+              <span className="work-filament" title={filamentTooltip(p.filament)}>
+                {p.filament.primary_colour && (
+                  <i className="work-filament-dot" style={{ background: p.filament.primary_colour }} aria-hidden="true" />
+                )}
+                <Weight size={11} aria-hidden="true" />
+                <span>
+                  {filTxt}{p.filament.primary_type ? ` ${p.filament.primary_type}` : ''}
+                  {p.filament.has_optional && p.filament.optional_grams > 0
+                    ? ` +任意${formatFilamentGrams(p.filament.optional_grams, { approx: false })}`
+                    : ''}
+                </span>
+              </span>
+            )}
           </div>
         </a>
         {fav && <b className="entity">{tr("项目")}</b>}
         <StarButton entity={p.id} />
-        {chips(p)}
+        <div className="work-footer">
+          {chips(p)}
+          <PrintedCheckbox kind="project" entity={p.id} compact />
+        </div>
         {ready && <Plates items={plates} open={open} />}
       </article>
     );
   }
   function model(m) {
+    if (m.manual_kind) {
+      const targetHref =
+        m.manual_kind === 'revision'
+          ? '#/projects/' + m.project_id + '/' + m.revision
+          : '#/projects/' + m.project_id;
+      const checked = isPrinted(m.manual_kind, m.key);
+      const filTxt = m.manual_kind === 'project' ? formatFilamentGrams(m.filament?.estimated_grams) : null;
+      return (
+        <article className={`work model-card manual-card${checked ? ' is-printed' : ''}`} key={m.id}>
+          <a href={targetHref}>
+            <div className="plinth" style={background(m.cover_url)}>
+              <Cover project={{ name: m.name || m.project_name, cover_url: m.cover_url }} />
+              <span>
+                <i />
+                {tr("手动已打印标记")} · {manualKindLabels[m.manual_kind] || m.manual_kind}
+              </span>
+            </div>
+            <div className="caption">
+              <strong>{m.name}</strong>
+              <small>
+                {[
+                  m.project_id,
+                  m.revision,
+                  m.captured_print_count > 0
+                    ? tr("履歴 {0} 回", m.captured_print_count)
+                    : tr("履歴なし・手動記録"),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </small>
+              {filTxt && (
+                <span className="work-filament" title={filamentTooltip(m.filament)}>
+                  {m.filament.primary_colour && (
+                    <i className="work-filament-dot" style={{ background: m.filament.primary_colour }} aria-hidden="true" />
+                  )}
+                  <Weight size={11} aria-hidden="true" />
+                  <span>{filTxt}{m.filament.primary_type ? ` ${m.filament.primary_type}` : ''}</span>
+                </span>
+              )}
+            </div>
+          </a>
+          {m.manual_kind !== 'plate' && <StarButton kind={m.manual_kind} entity={m.key} />}
+          <div className="work-footer">
+            {chips(m, m.manual_kind, m.key)}
+            <PrintedCheckbox kind={m.manual_kind} entity={m.key} compact />
+          </div>
+          <a className="owner" href={targetHref}>
+            {tr("隶属：")} {m.project_id} {m.project_name} {m.revision ? ' · ' + m.revision : ''} ↗
+          </a>
+        </article>
+      );
+    }
     const rev = m.entity_kind === 'revision',
       url = rev ? m.cover_url : m.preview_url,
-      key = rev ? m.key : m.id;
+      key = rev ? m.key : m.id,
+      checked = rev ? isPrinted('revision', m.key) : isPrinted('print', m.id),
+      revFilTxt = rev && m.is_current ? formatFilamentGrams(m.filament?.estimated_grams) : null;
+    const statusLabel = !rev && m.status && m.status !== 'completed'
+      ? `${printStatusLabels[m.status] || m.status}${m.progress != null ? ` ${m.progress}%` : ''}`
+      : null;
     const Link = rev ? 'a' : 'button';
     return (
-      <article className={'work model-card' + (m.external ? ' external' : '')} key={key}>
+      <article className={'work model-card' + (m.external ? ' external' : '') + (checked || m.project_manual_printed ? ' is-printed' : '')} key={key}>
         <Link {...(rev ? { href: parent(m) } : { onClick: () => show(m) })}>
           <div className="plinth" style={background(url)}>
             <Cover project={{ name: m.name || m.project_name, cover_url: url }} />
@@ -498,6 +689,11 @@ export function Projects({ tab, overview, params, groups, records, open, idea, r
               <span>
                 <i />
                 {tr("可发打")}
+              </span>
+            )}
+            {!rev && statusLabel && (
+              <span className={`model-status-pill status-${m.status}`}>
+                {statusLabel}
               </span>
             )}
             {['failed', 'unresolved', 'cancelled'].includes(m.status) && (
@@ -518,14 +714,26 @@ export function Projects({ tab, overview, params, groups, records, open, idea, r
                 ].join(' · ')}
               </small>
             )}
+            {revFilTxt && (
+              <span className="work-filament" title={filamentTooltip(m.filament)}>
+                {m.filament.primary_colour && (
+                  <i className="work-filament-dot" style={{ background: m.filament.primary_colour }} aria-hidden="true" />
+                )}
+                <Weight size={11} aria-hidden="true" />
+                <span>{revFilTxt}{m.filament.primary_type ? ` ${m.filament.primary_type}` : ''}</span>
+              </span>
+            )}
           </div>
         </Link>
         {fav && <b className="entity">{tr("模型")}</b>}
         <StarButton kind={rev ? 'revision' : 'print'} entity={key} />
-        {chips(m, rev ? 'revision' : 'print', key)}
+        <div className="work-footer">
+          {chips(m, rev ? 'revision' : 'print', key)}
+          {rev && <PrintedCheckbox kind="revision" entity={m.key} compact />}
+        </div>
         {m.external ? (
           <>
-            <small className="owner">{tr("外部模型")}</small>
+            <small className="owner">{m.printer_name ? `${m.printer_name} · ` : ''}{tr("外部模型")}</small>
             <External {...{ m, refresh, go }} />
           </>
         ) : (
@@ -590,6 +798,26 @@ export function Projects({ tab, overview, params, groups, records, open, idea, r
           ))}
         </div>
       </div>
+      {tab === 'models' && filter === 0 && printed.length > 0 && (
+        <div className="choices subfilters model-scope-filters" aria-label={tr("打印记录筛选")}>
+          {[
+            ['all', tr("全部记录"), printed.length],
+            ['linked', tr("PrintLab連携"), linkedCount],
+            ['external', tr("外部印刷"), externalCount],
+            ['completed', tr("已完成"), completedCount],
+            ['issues', tr("失败 / 待核对"), issueCount],
+          ].map(([id, label, count]) => (
+            <button key={id} aria-pressed={printScope === id} onClick={() => setPrintScope(id)}>
+              {label} ({count})
+            </button>
+          ))}
+        </div>
+      )}
+      {tab === 'models' && filter === 1 && (
+        <p className="muted model-manual-note">
+          {tr("手动勾选为已打印的项目、版本或分盘（保存于 Library/References/printed.json）。")}
+        </p>
+      )}
       {!fav && (
         <div className="tag-cloud">
           {cloud.map(
@@ -632,15 +860,27 @@ export function Projects({ tab, overview, params, groups, records, open, idea, r
         </a>
       )}
       {months.size ? (
-        [...months].map(([month, rows]) => (
-          <section key={month}>
-            <h2 className="month">
-              {month}
-              <small>{rows.length}</small>
-            </h2>
-            <div className={grid}>{rows.map(model)}</div>
-          </section>
-        ))
+        <>
+          {[...months].map(([month, rows]) => (
+            <section key={month}>
+              <h2 className="month">
+                {month}
+                <small>{rows.length}</small>
+              </h2>
+              <div className={grid}>{rows.map(model)}</div>
+            </section>
+          ))}
+          {remainingCount > 0 && (
+            <div className="model-load-more">
+              <button className="button secondary" onClick={() => setVisibleCount((n) => n + 60)}>
+                {tr("さらに表示（残り {0} 件）", remainingCount)}
+              </button>
+              <button className="text-link" onClick={() => setVisibleCount(allEntries.length)}>
+                {tr("显示全部")} ({allEntries.length})
+              </button>
+            </div>
+          )}
+        </>
       ) : showTree ? (
         <ProjectTree
           projects={visible}
@@ -649,14 +889,21 @@ export function Projects({ tab, overview, params, groups, records, open, idea, r
           open={open}
           Cover={Cover}
           StarButton={StarButton}
+          PrintedCheckbox={PrintedCheckbox}
+          isPrinted={isPrinted}
           selectedTags={selected}
           onToggleTag={toggle}
         />
       ) : (
-        <div className={grid}>
-          {visible.map(card)}
-          {entries.map(model)}
-        </div>
+        <>
+          {project && visible.length > 0 && (
+            <FilamentGroupSummary projects={visible} isPrinted={isPrinted} />
+          )}
+          <div className={grid}>
+            {visible.map(card)}
+            {entries.map(model)}
+          </div>
+        </>
       )}
       {!visible.length && !entries.length && !(fav && (!filter || filter === 3)) && (
         <p className="muted">{!models && !project ? tr("正在读取模型…") : tr("暂无匹配作品")}</p>

@@ -1,8 +1,8 @@
 """GitHub Release auto-updater for PrintLab Creality & SolidCraft Edition.
 
 Strict security & integrity guarantees:
-  - Queries ONLY https://api.github.com/repos/LampKeeper2026/PrintLab/releases/latest
-  - Accepts installer downloads ONLY from https://github.com/LampKeeper2026/PrintLab/releases/download/
+  - Queries ONLY https://api.github.com/repos/LampKeeper2026/PrintLabFork-for-Creality/releases/latest
+  - Accepts installer downloads ONLY from https://github.com/LampKeeper2026/PrintLabFork-for-Creality/releases/download/
   - Verifies SHA-256 against SHA256SUMS.txt asset (or GitHub API asset digest) before executing
   - Never silently replaces files mid-print; user explicitly triggers install
   - Installer preserves Project/, Runtime/config.json, Library/, Context/
@@ -23,7 +23,7 @@ import httpx
 
 from . import __version__
 
-GITHUB_REPO = "LampKeeper2026/PrintLab"
+GITHUB_REPO = "LampKeeper2026/PrintLabFork-for-Creality"
 LATEST_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 ALLOWED_DOWNLOAD_PREFIX = f"https://github.com/{GITHUB_REPO}/releases/download/"
 INSTALLER_PATTERN = re.compile(r"^PrintLab-.*Setup.*\.exe$", re.I)

@@ -9,7 +9,7 @@ Creality & SolidCraft Edition fork modifications (all-Creality printer support,
 Japanese localization, Windows system-tray resident app, Windows installer, and
 GitHub Release auto-updater):
   Copyright (c) 2026 LampKeeper2026
-  https://github.com/LampKeeper2026/PrintLab
+  https://github.com/LampKeeper2026/PrintLabFork-for-Creality
   Provided under the same PolyForm Noncommercial License 1.0.0 terms.
   Commercial use or commercial redistribution requires separate permission from
   the upstream copyright holder (AFangTeam / Eric).
