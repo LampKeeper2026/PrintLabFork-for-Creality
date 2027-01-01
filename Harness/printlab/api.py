@@ -353,6 +353,17 @@ def solidcraft_status():
     return solidcraft_bridge.doctor()
 
 
+@app.get("/api/solidcraft/workspace-files")
+def solidcraft_workspace_files():
+    from . import solidcraft_bridge
+    info = solidcraft_bridge.find_solidcraft()
+    return {
+        "app_available": bool(info.get("app_path")),
+        "cli_available": bool(info.get("available")),
+        "files": solidcraft_bridge.list_workspace_cad_files(),
+    }
+
+
 @app.get("/api/projects/{pid}/solidcraft-files")
 def solidcraft_project_files(pid: str):
     from . import solidcraft_bridge
@@ -372,23 +383,48 @@ class SolidCraftOpen(BaseModel):
     model_config = ConfigDict(extra="forbid")
     pid: str | None = Field(default=None, pattern=r"^P[0-9]{3,}$")
     relative_path: str | None = Field(default=None, max_length=512)
+    latest: bool = False
+    workspace_file: str | None = Field(default=None, max_length=255)
     launch_only: bool = False
     enable_control: bool = True
 
 
 @app.post("/api/solidcraft/open")
 def solidcraft_open(body: SolidCraftOpen, request: Request):
-    """Launch SolidCraft GUI (with --control 27878 MCP support) or open a project CAD file."""
+    """Launch SolidCraft GUI (with --control 27878 MCP support) or open a project/workspace CAD file."""
     from . import solidcraft_bridge
     _session(request, write=True)
     try:
-        if body.launch_only and not body.pid and not body.relative_path:
-            return solidcraft_bridge.launch_solidcraft(None, enable_control=body.enable_control)
+        if body.workspace_file is not None:
+            if body.pid or body.relative_path or body.latest or body.launch_only:
+                raise HTTPException(422, "workspace_file cannot be combined with pid, relative_path, latest, or launch_only")
+            try:
+                target = solidcraft_bridge.find_workspace_cad_file(body.workspace_file)
+            except core.WorkflowError as exc:
+                msg = str(exc)
+                status = 422 if msg.startswith("Invalid ") else 404
+                raise HTTPException(status, msg) from exc
+            res = solidcraft_bridge.launch_solidcraft(target, enable_control=body.enable_control)
+            return {**res, "name": target.name, "source": "workspace", "revision": None}
+        if body.launch_only and not body.pid and not body.relative_path and not body.latest:
+            res = solidcraft_bridge.launch_solidcraft(None, enable_control=body.enable_control)
+            return {**res, "name": None, "source": "launch", "revision": None}
+        if body.pid and body.latest and not body.relative_path:
+            folder = core.project_path(body.pid)
+            files = solidcraft_bridge.list_project_cad_files(folder)
+            if not files:
+                raise HTTPException(404, f"No SolidCraft CAD file found for {body.pid}")
+            top = files[0]
+            target = core.safe_path(folder, top["relative_path"])
+            res = solidcraft_bridge.launch_solidcraft(target, enable_control=body.enable_control)
+            return {**res, "name": target.name, "source": "project", "revision": top.get("revision"), "relative_path": top["relative_path"]}
         if not body.pid or not body.relative_path:
-            raise HTTPException(422, "pid and relative_path are required unless launch_only is true")
+            raise HTTPException(422, "Provide workspace_file, pid+latest, pid+relative_path, or launch_only")
         folder = core.project_path(body.pid)
         target = core.safe_path(folder, body.relative_path)
-        return solidcraft_bridge.launch_solidcraft(target, enable_control=body.enable_control)
+        res = solidcraft_bridge.launch_solidcraft(target, enable_control=body.enable_control)
+        rev = solidcraft_bridge._extract_revision(body.relative_path.replace("\\", "/"))
+        return {**res, "name": target.name, "source": "project", "revision": rev, "relative_path": body.relative_path}
     except core.WorkflowError as exc:
         raise HTTPException(409, str(exc)) from exc
 

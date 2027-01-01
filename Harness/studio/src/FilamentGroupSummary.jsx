@@ -4,6 +4,7 @@ import { formatFilamentGrams } from './presentation';
 import './filament-summary.css';
 
 export const MASTER_ID = 'master-creality-hi';
+export const BATH_PLUG_MASTER_ID = 'master-bath-plug';
 export const OTHER_ID = 'master-other';
 
 export const SUB_ASSEMBLIES = [
@@ -59,12 +60,18 @@ function compareProjectsNatural(a, b) {
 export function buildHierarchy(projects) {
   const sorted = [...projects].sort(compareProjectsNatural);
   const buckets = new Map(SUB_ASSEMBLIES.map((s) => [s.id, []]));
+  const bathPlugItems = [];
   const others = [];
 
   for (const p of sorted) {
     const matched = SUB_ASSEMBLIES.find((s) => s.match(p));
-    if (matched) buckets.get(matched.id).push(p);
-    else others.push(p);
+    if (matched) {
+      buckets.get(matched.id).push(p);
+    } else if (/^bathplug/i.test(String(p?.name || '')) || /^bathplug/i.test(String(p?.slug || ''))) {
+      bathPlugItems.push(p);
+    } else {
+      others.push(p);
+    }
   }
 
   const masters = [];
@@ -88,22 +95,48 @@ export function buildHierarchy(projects) {
     });
   }
 
+  if (bathPlugItems.length > 0) {
+    masters.push({
+      id: BATH_PLUG_MASTER_ID,
+      label: '② 風呂の栓のブラケット',
+      subtitle: 'BathPlug C-Hook Ring Adapter',
+      accent: 'bathplug',
+      groups: [
+        {
+          id: 'sub-bath-plug',
+          code: '2',
+          label: '風呂の栓のブラケット',
+          enHint: 'Bath Plug Bracket',
+          accent: 'bathplug',
+          icon: Box,
+          items: bathPlugItems.map((project, idx) => ({
+            code: `2-${idx + 1}`,
+            project,
+          })),
+        },
+      ],
+      totalParts: bathPlugItems.length,
+    });
+  }
+
   if (others.length > 0) {
+    const otherNum = bathPlugItems.length > 0 ? 3 : 2;
+    const otherBadge = bathPlugItems.length > 0 ? '③' : '②';
     masters.push({
       id: OTHER_ID,
-      label: '② その他のプロジェクト',
+      label: `${otherBadge} その他のプロジェクト`,
       subtitle: 'Other Projects',
       accent: 'other',
       groups: [
         {
           id: 'sub-other',
-          code: '2',
+          code: String(otherNum),
           label: 'その他',
           enHint: 'General',
           accent: 'other',
           icon: GitBranch,
           items: others.map((project, idx) => ({
-            code: `2-${idx + 1}`,
+            code: `${otherNum}-${idx + 1}`,
             project,
           })),
         },

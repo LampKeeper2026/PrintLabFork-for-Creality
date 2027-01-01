@@ -492,27 +492,48 @@ function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, o
   const [project, setProject] = useState(null),
     [crealityPlates, setCrealityPlates] = useState(null),
     [cadFiles, setCadFiles] = useState(null),
+    [wsCadState, setWsCadState] = useState(() => ({ appAvailable: false, files: new Set(), target: null })),
     [relatedManuals, setRelatedManuals] = useState([]),
     [scBusy, setScBusy] = useState(false),
+    [scFeedback, setScFeedback] = useState(null),
     [error, setError] = useState(''),
     [tab, setTab] = useState('brief');
+  const scTimerRef = useRef(0);
   const [reload, setReload] = useState(0);
   useEffect(() => {
     let alive = true,
       latest = 0;
+    let targetName = null;
+    import('./AssemblyLocator')
+      .then((m) => {
+        if (!alive) return;
+        targetName = typeof m.getWorkspaceCadFile === 'function' ? m.getWorkspaceCadFile(id) : null;
+        setWsCadState((prev) => ({ ...prev, target: targetName }));
+      })
+      .catch(() => {});
     async function load() {
       const sequence = ++latest;
       try {
-        const [data, cp, sc, man] = await Promise.all([
+        const [data, cp, sc, wsSc, man] = await Promise.all([
           request('/api/projects/' + encodeURIComponent(id)),
           request('/api/projects/' + encodeURIComponent(id) + '/creality-plates').catch(() => null),
           request('/api/projects/' + encodeURIComponent(id) + '/solidcraft-files').catch(() => null),
+          request('/api/solidcraft/workspace-files').catch(() => null),
           request('/api/manuals?project_id=' + encodeURIComponent(id)).catch(() => null),
         ]);
         if (alive && sequence === latest) {
           setProject(data);
           setCrealityPlates(cp);
           setCadFiles(sc);
+          setWsCadState((prev) => ({
+            appAvailable: Boolean(wsSc?.app_available),
+            files: new Set(
+              asArray(wsSc?.files)
+                .map((f) => String(f?.name || '').trim())
+                .filter(Boolean),
+            ),
+            target: targetName ?? prev.target,
+          }));
           setRelatedManuals(asArray(man?.items));
           setError('');
         }
@@ -525,8 +546,26 @@ function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, o
     return () => {
       alive = false;
       removeEventListener('printlab:refresh', load);
+      if (scTimerRef.current) {
+        window.clearTimeout(scTimerRef.current);
+        scTimerRef.current = 0;
+      }
     };
   }, [id, reload]);
+
+  function showScFeedback(next) {
+    if (scTimerRef.current) {
+      window.clearTimeout(scTimerRef.current);
+      scTimerRef.current = 0;
+    }
+    setScFeedback(next);
+    if (next) {
+      scTimerRef.current = window.setTimeout(() => {
+        scTimerRef.current = 0;
+        setScFeedback(null);
+      }, 4200);
+    }
+  }
   if (error)
     return (
       <Empty icon={AlertCircle} title={tr("项目暂时无法打开")} description={error}>
@@ -680,27 +719,64 @@ function ProjectDetail({ id, requestedRevision, onNavigate, onDeleted, groups, o
             <div className="model-stage-bottom">
               {row && <StarButton kind="revision" entity={p.id + ':' + revision} />}
               <span>{tr(row?.summary) || tr("等待模型生成")}</span>
-              {asArray(cadFiles?.files).length > 0 && cadFiles?.app_available && (
-                <button
-                  type="button"
-                  className="text-link"
-                  disabled={scBusy}
-                  onClick={async () => {
-                    setScBusy(true);
-                    try {
-                      await post('/api/solidcraft/open', {
-                        pid: p.id,
-                        relative_path: cadFiles.files[0].relative_path,
-                        enable_control: true,
-                      });
-                    } finally {
-                      setScBusy(false);
-                    }
-                  }}
+              {(() => {
+                const latestCad = asArray(cadFiles?.files)[0] || null;
+                const canOpenProjCad = Boolean(latestCad && cadFiles?.app_available);
+                const canOpenWsCad = Boolean(
+                  !canOpenProjCad &&
+                  wsCadState.appAvailable &&
+                  wsCadState.target &&
+                  wsCadState.files.has(wsCadState.target),
+                );
+                if (!canOpenProjCad && !canOpenWsCad) return null;
+                const cadRev = canOpenProjCad ? (latestCad.revision || '') : '';
+                const cadTargetName = canOpenProjCad
+                  ? (latestCad.name || latestCad.relative_path)
+                  : wsCadState.target;
+                const cadTitle = canOpenProjCad
+                  ? `最新の SolidCraft モデルを開く: ${cadTargetName}${cadRev ? ` (${cadRev})` : ''}`
+                  : `ワークスペースの SolidCraft モデルを開く: ${wsCadState.target}`;
+                return (
+                  <button
+                    type="button"
+                    className="text-link"
+                    disabled={scBusy}
+                    title={cadTitle}
+                    onClick={async () => {
+                      setScBusy(true);
+                      showScFeedback(null);
+                      try {
+                        const payload = canOpenProjCad
+                          ? { pid: p.id, latest: true, enable_control: true }
+                          : { workspace_file: wsCadState.target, enable_control: true };
+                        const res = await post('/api/solidcraft/open', payload);
+                        showScFeedback({
+                          type: 'ok',
+                          text: `SolidCraft で開きました: ${res?.name || cadTargetName}${res?.revision ? ` (${res.revision})` : ''}`,
+                        });
+                      } catch (e) {
+                        showScFeedback({
+                          type: 'err',
+                          text: e?.message || 'SolidCraft の起動に失敗しました',
+                        });
+                      } finally {
+                        setScBusy(false);
+                      }
+                    }}
+                  >
+                    <ExternalLink size={15} />
+                    {scBusy ? tr("正在启动 SolidCraft…") : `SolidCraft で開く${cadRev ? ` (${cadRev})` : ''}`}
+                  </button>
+                );
+              })()}
+              {scFeedback && (
+                <span
+                  className={scFeedback.type === 'err' ? 'inline-error' : 'creality-feedback'}
+                  role={scFeedback.type === 'err' ? 'alert' : 'status'}
+                  style={{ margin: 0, fontSize: 12 }}
                 >
-                  <ExternalLink size={15} />
-                  {scBusy ? tr("正在启动 SolidCraft…") : tr("在 SolidCraft 中打开")}
-                </button>
+                  {scFeedback.text}
+                </span>
               )}
               {model && (
                 <a className="text-link" href={model} download>

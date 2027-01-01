@@ -166,6 +166,64 @@
   white-space: nowrap;
 }
 
+button.aloc-cad-badge.is-clickable {
+  cursor: pointer;
+  appearance: none;
+  text-align: left;
+  transition: border-color 0.14s, background 0.14s, color 0.14s, box-shadow 0.14s;
+}
+
+button.aloc-cad-badge.is-clickable:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--aloc-enc) 72%, transparent);
+  background: color-mix(in srgb, var(--aloc-enc) 16%, var(--aloc-glass));
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+}
+
+button.aloc-cad-badge.is-clickable:focus-visible {
+  outline: 2px solid var(--aloc-enc);
+  outline-offset: 2px;
+}
+
+button.aloc-cad-badge.is-clickable:disabled {
+  opacity: 0.72;
+  cursor: progress;
+}
+
+.aloc-cad-badge .aloc-cad-ext {
+  flex: none;
+  opacity: 0.78;
+}
+
+.aloc-cad-toast {
+  position: absolute;
+  bottom: 34px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  z-index: 6;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.26);
+}
+
+.aloc-cad-toast.is-ok {
+  background: color-mix(in srgb, var(--aloc-enc) 20%, var(--aloc-glass));
+  border: 1px solid color-mix(in srgb, var(--aloc-enc) 58%, transparent);
+  color: var(--aloc-ink);
+}
+
+.aloc-cad-toast.is-err {
+  background: color-mix(in srgb, #e05a47 22%, var(--aloc-glass));
+  border: 1px solid color-mix(in srgb, #e05a47 68%, transparent);
+  color: var(--aloc-ink);
+}
+
 /* Category legend (interactive bulk show/hide buttons) */
 .aloc-legend {
   position: absolute;

@@ -180,6 +180,9 @@
 .filsum-accent-jig {
   --filsum-color: #3d9ad1;
 }
+.filsum-accent-bathplug {
+  --filsum-color: #2dd4bf;
+}
 .filsum-accent-other {
   --filsum-color: var(--muted);
 }
@@ -192,6 +195,9 @@
 }
 :root[data-theme='light'] .filsum-accent-jig {
   --filsum-color: #1e6fa0;
+}
+:root[data-theme='light'] .filsum-accent-bathplug {
+  --filsum-color: #0f766e;
 }
 
 .filsum-card {

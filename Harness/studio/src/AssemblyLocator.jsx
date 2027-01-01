@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   Crosshair,
+  ExternalLink,
   Eye,
   EyeOff,
   FileCode2,
@@ -15,17 +16,18 @@ import {
   RotateCcw,
   Wrench,
 } from 'lucide-react';
+import { requestJson } from './request-json';
 import './assembly-locator.css';
 
-const DETAILED_ASSEMBLY_GLB_URL = '/models/creality-hi-assembly.glb?v=5';
+const DETAILED_ASSEMBLY_GLB_URL = '/models/creality-hi-assembly.glb?v=6';
 
 // Scale: 1 Three.js unit = 100 mm (so 800 mm stand = 8.0 units)
 const MM = 0.01;
 
 // =========================================================================
 // Exact CAD dimensions (mm) synced directly to SolidCraft SSOT master:
-//   - Creality_Hi_Full_Assembly_AllInOne_v004.sc
-//     (Erector Stand REV 6.5 + ToolWall H1500 v009 + Enclosure Rev 2.1 + PoopChute v004)
+//   - Creality_Hi_Full_Assembly_AllInOne_v005.sc
+//     (Erector Stand REV 6.5 + ToolWall H1500 v009 + Enclosure Rev 2.1 + PoopChute v006 / P001 v007)
 // Coordinate mapping from SolidCraft CAD (X right, +Y back, +Z up)
 // to Three.js (x right, +y up, +z front): x = X, y = Z, z = -Y
 // =========================================================================
@@ -81,9 +83,9 @@ const PART_SPECS = {
     defaultCode: 'a-1',
     group: 'enclosure',
     nameMatch: /poopchute/i,
-    shortLabel: '左壁 Poop シュート (v004・2020直上低床版)',
+    shortLabel: '左壁 Poop シュート (v007・薄肉1.2mm・PETGオレンジ)',
     location: 'エンクロージャー左側面 2020下梁直上 低床 200×80 開口（Y=20..100 / Z=22..102）＋左232mmデッキ外部ビン',
-    cadFile: 'PoopChute_System_v004.sc',
+    cadFile: 'PoopChute_System_v006.sc',
     focus: { pos: [-16.5, 11.4, 11.2], target: [-2.0, 7.6, 0.2] },
     callout: [-2.4, 8.4, 0.2],
   },
@@ -113,7 +115,7 @@ const PART_SPECS = {
     nameMatch: /enc_03_door_overlap/i,
     shortLabel: '前面扉 センター気密ストリップ (v002 側面立)',
     location: 'エンクロージャー前面観音扉 右扉エッジ（閉扉時 中央4mm隙間覆い・4分割連結）',
-    cadFile: 'Creality_Hi_Full_Assembly_AllInOne_v004.sc',
+    cadFile: 'Creality_Hi_Full_Assembly_AllInOne_v005.sc',
     focus: { pos: [14.5, 12.0, 17.5], target: [6.4, 10.2, 3.8] },
     callout: [6.77, 10.8, 3.93],
   },
@@ -123,7 +125,7 @@ const PART_SPECS = {
     nameMatch: /enc_04_grommets/i,
     shortLabel: 'CFS・背上・TPU 給紙グロメット (v003・TPU95A黒・sup=0)',
     location: 'エンクロージャー天面後部（CFS スロット）・背面上部40×20・天面/右側面 TPU ガイド（※Rev 2.1 背面Ø50は底板同軸へ移行し余剰）',
-    cadFile: 'Creality_Hi_Full_Assembly_AllInOne_v004.sc',
+    cadFile: 'Creality_Hi_Full_Assembly_AllInOne_v005.sc',
     focus: { pos: [14.0, 17.2, -17.6], target: [1.16, 10.6, -1.2] },
     callout: [1.16, 13.6, -2.2],
   },
@@ -326,7 +328,12 @@ const QUICK_VIEWS = [
   { id: 'under', label: '底面', pos: [15.5, 4.4, 18.8], target: [0.2, 5.0, 0.0] },
 ];
 
-const DEFAULT_CAD_FILE = 'Creality_Hi_Full_Assembly_AllInOne_v004.sc';
+const DEFAULT_CAD_FILE = 'Creality_Hi_Full_Assembly_AllInOne_v005.sc';
+
+export function getWorkspaceCadFile(pid) {
+  if (!pid) return null;
+  return PART_SPECS[String(pid).toUpperCase()]?.cadFile || null;
+}
 
 function compareNatural(a, b) {
   const numA = /^P(\d+)$/i.test(a.id) ? Number(a.id.slice(1)) : Number.MAX_SAFE_INTEGER;
@@ -1648,6 +1655,49 @@ export default function AssemblyLocator({
   const [modelLoading, setModelLoading] = useState(true);
   const [trayOpen, setTrayOpen] = useState(false);
   const [calloutPos, setCalloutPos] = useState(null);
+  const [wsCadState, setWsCadState] = useState(() => ({ appAvailable: false, files: new Set() }));
+  const [scOpening, setScOpening] = useState(false);
+  const [scNotice, setScNotice] = useState(null);
+  const scNoticeTimerRef = useRef(0);
+
+  const showScNotice = useCallback((next) => {
+    if (scNoticeTimerRef.current) {
+      window.clearTimeout(scNoticeTimerRef.current);
+      scNoticeTimerRef.current = 0;
+    }
+    setScNotice(next);
+    if (next) {
+      scNoticeTimerRef.current = window.setTimeout(() => {
+        scNoticeTimerRef.current = 0;
+        setScNotice(null);
+      }, 4200);
+    }
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    requestJson('/api/solidcraft/workspace-files')
+      .then((data) => {
+        if (!alive) return;
+        const names = new Set(
+          (Array.isArray(data?.files) ? data.files : [])
+            .map((f) => String(f?.name || '').trim())
+            .filter(Boolean),
+        );
+        setWsCadState({ appAvailable: Boolean(data?.app_available), files: names });
+      })
+      .catch(() => {
+        if (!alive) return;
+        setWsCadState({ appAvailable: false, files: new Set() });
+      });
+    return () => {
+      alive = false;
+      if (scNoticeTimerRef.current) {
+        window.clearTimeout(scNoticeTimerRef.current);
+        scNoticeTimerRef.current = 0;
+      }
+    };
+  }, []);
 
   callbacksRef.current = { onSelect, onHover };
 
@@ -2126,6 +2176,31 @@ export default function AssemblyLocator({
   }, []);
 
   const activeCadFile = activeEntry?.spec?.cadFile || DEFAULT_CAD_FILE;
+  const activeCadOpenable = wsCadState.appAvailable && wsCadState.files.has(activeCadFile);
+  const handleOpenActiveCad = useCallback(async () => {
+    if (!activeCadFile || !activeCadOpenable || scOpening) return;
+    setScOpening(true);
+    showScNotice(null);
+    try {
+      const session = await requestJson('/api/prepared/session');
+      const res = await requestJson('/api/solidcraft/open', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-PrintLab-CSRF': session.csrf_token },
+        body: JSON.stringify({ workspace_file: activeCadFile, enable_control: true }),
+      });
+      showScNotice({
+        type: 'ok',
+        text: `SolidCraft で開きました: ${res?.name || activeCadFile}`,
+      });
+    } catch (e) {
+      showScNotice({
+        type: 'err',
+        text: e?.message || 'SolidCraft の起動に失敗しました',
+      });
+    } finally {
+      setScOpening(false);
+    }
+  }, [activeCadFile, activeCadOpenable, scOpening, showScNotice]);
   const activeGroup = activeEntry?.group || null;
   const jigEntries = useMemo(
     () => JIG_IDS.map((id) => registry.bySpecKey.get(id)).filter(Boolean),
@@ -2201,10 +2276,35 @@ export default function AssemblyLocator({
           </div>
         )}
 
-        <div className="aloc-cad-badge" title="対応 SolidCraft ファイル">
-          <FileCode2 size={13} />
-          <span>{activeCadFile}</span>
-        </div>
+        {activeCadOpenable ? (
+          <button
+            type="button"
+            className="aloc-cad-badge is-clickable"
+            disabled={scOpening}
+            onClick={handleOpenActiveCad}
+            title={`SolidCraft で開く: ${activeCadFile}`}
+            aria-label={`SolidCraft で ${activeCadFile} を開く`}
+          >
+            {scOpening ? <LoaderCircle className="aloc-spin" size={13} /> : <FileCode2 size={13} />}
+            <span>{activeCadFile}</span>
+            <ExternalLink size={11} className="aloc-cad-ext" aria-hidden="true" />
+          </button>
+        ) : (
+          <div className="aloc-cad-badge" title="対応 SolidCraft ファイル">
+            <FileCode2 size={13} />
+            <span>{activeCadFile}</span>
+          </div>
+        )}
+
+        {scNotice && (
+          <div
+            className={`aloc-cad-toast is-${scNotice.type}`}
+            role={scNotice.type === 'err' ? 'alert' : 'status'}
+            aria-live="polite"
+          >
+            {scNotice.text}
+          </div>
+        )}
 
         <div className="aloc-legend" role="group" aria-label="グループ別 表示/非表示">
           <button
@@ -2381,7 +2481,7 @@ export default function AssemblyLocator({
             <Box size={15} />
             <div>
               <strong>左のツリーまたは 3D モデル上のパーツを選択してください</strong>
-              <p>スタンド 800×700×679 mm（REV 6.5）＋ ツールウォール H1500（P022 v009・軽量版）／ 囲い 568×636×620 mm ＋ CFS・Poop v004・Rev 2.1 電源Ø50</p>
+              <p>スタンド 800×700×679 mm（REV 6.5）＋ ツールウォール H1500（P022 v009・軽量版）／ 囲い 568×636×620 mm ＋ CFS・Poop v007（薄肉1.2mm）・Rev 2.1 電源Ø50</p>
             </div>
           </div>
         )}

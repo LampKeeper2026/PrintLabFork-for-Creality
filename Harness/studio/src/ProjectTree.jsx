@@ -22,6 +22,7 @@ import { manualsUrl } from './manualsRouting';
 import { estimateDuration, estimateWeight, formatFilamentGrams, filamentTooltip } from './presentation';
 import FilamentGroupSummary, {
   MASTER_ID,
+  BATH_PLUG_MASTER_ID,
   OTHER_ID,
   SUB_ASSEMBLIES,
   buildHierarchy,
@@ -31,6 +32,7 @@ import FilamentGroupSummary, {
 import './project-tree.css';
 
 const AssemblyLocator = lazy(() => import('./AssemblyLocator'));
+const StandaloneModelPane = lazy(() => import('./StandaloneModelPane'));
 
 async function postJson(path, body) {
   const session = await requestJson('/api/prepared/session');
@@ -137,8 +139,10 @@ export default function ProjectTree({
 
   const [openNodes, setOpenNodes] = useState(() => new Set([
     MASTER_ID,
+    BATH_PLUG_MASTER_ID,
     OTHER_ID,
     ...SUB_ASSEMBLIES.map((s) => s.id),
+    'sub-bath-plug',
     'sub-other',
   ]));
   const [openParts, setOpenParts] = useState(() => new Set());
@@ -152,6 +156,11 @@ export default function ProjectTree({
   const [plateCache, setPlateCache] = useState(() => ({}));
   const [openingPlate, setOpeningPlate] = useState('');
   const [plateFeedback, setPlateFeedback] = useState({});
+  const [wsCadState, setWsCadState] = useState(() => ({ appAvailable: false, files: new Set() }));
+  const [cadFileResolver, setCadFileResolver] = useState(null);
+  const [cadFilesCache, setCadFilesCache] = useState(() => ({}));
+  const [openingCad, setOpeningCad] = useState('');
+  const [cadFeedback, setCadFeedback] = useState({});
   const [printedFilter, setPrintedFilter] = useState('all');
   const [manualsCatalog, setManualsCatalog] = useState([]);
   const [splitRatio, setSplitRatio] = useState(loadSplitRatio);
@@ -168,6 +177,9 @@ export default function ProjectTree({
   const queueRef = useRef([]);
   const activeFetchesRef = useRef(0);
   const requestedRef = useRef(new Set());
+  const cadRequestedRef = useRef(new Set());
+  const cadRevRef = useRef(new Map());
+  const cadTimerRef = useRef(new Map());
   const fetchGenRef = useRef(new Map());
   const plateSigRef = useRef(new Map());
   const openPartsRef = useRef(openParts);
@@ -190,6 +202,36 @@ export default function ProjectTree({
     return () => {
       mountedRef.current = false;
       queueRef.current = [];
+      for (const id of cadTimerRef.current.values()) window.clearTimeout(id);
+      cadTimerRef.current.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    import('./AssemblyLocator')
+      .then((m) => {
+        if (alive && typeof m.getWorkspaceCadFile === 'function') {
+          setCadFileResolver(() => m.getWorkspaceCadFile);
+        }
+      })
+      .catch(() => {});
+    requestJson('/api/solidcraft/workspace-files')
+      .then((data) => {
+        if (!alive) return;
+        const names = new Set(
+          (Array.isArray(data?.files) ? data.files : [])
+            .map((f) => String(f?.name || '').trim())
+            .filter(Boolean),
+        );
+        setWsCadState({ appAvailable: Boolean(data?.app_available), files: names });
+      })
+      .catch(() => {
+        if (!alive) return;
+        setWsCadState({ appAvailable: false, files: new Set() });
+      });
+    return () => {
+      alive = false;
     };
   }, []);
 
@@ -256,6 +298,77 @@ export default function ProjectTree({
     queueRef.current.push(pid);
     drainQueue();
   }, [drainQueue]);
+
+  const ensureCadFiles = useCallback((pid) => {
+    if (!pid || cadRequestedRef.current.has(pid)) return;
+    cadRequestedRef.current.add(pid);
+    setCadFilesCache((prev) => ({
+      ...prev,
+      [pid]: { status: 'loading', appAvailable: false, files: [] },
+    }));
+    requestJson('/api/projects/' + encodeURIComponent(pid) + '/solidcraft-files')
+      .then((data) => {
+        if (!mountedRef.current) return;
+        setCadFilesCache((prev) => ({
+          ...prev,
+          [pid]: {
+            status: 'ready',
+            appAvailable: Boolean(data?.app_available),
+            files: Array.isArray(data?.files) ? data.files : [],
+          },
+        }));
+      })
+      .catch(() => {
+        if (!mountedRef.current) return;
+        setCadFilesCache((prev) => ({
+          ...prev,
+          [pid]: { status: 'error', appAvailable: false, files: [] },
+        }));
+      });
+  }, []);
+
+  const showCadFeedback = useCallback((pid, next) => {
+    const prevTimer = cadTimerRef.current.get(pid);
+    if (prevTimer) {
+      window.clearTimeout(prevTimer);
+      cadTimerRef.current.delete(pid);
+    }
+    setCadFeedback((prev) => ({ ...prev, [pid]: next }));
+    if (next) {
+      const tid = window.setTimeout(() => {
+        cadTimerRef.current.delete(pid);
+        if (mountedRef.current) {
+          setCadFeedback((prev) => ({ ...prev, [pid]: null }));
+        }
+      }, 4200);
+      cadTimerRef.current.set(pid, tid);
+    }
+  }, []);
+
+  useEffect(() => {
+    const changedCadPids = [];
+    for (const p of projects) {
+      if (!p?.id) continue;
+      const rev = String(p.current_revision || '');
+      if (!cadRevRef.current.has(p.id)) {
+        cadRevRef.current.set(p.id, rev);
+        continue;
+      }
+      if (cadRevRef.current.get(p.id) !== rev) {
+        cadRevRef.current.set(p.id, rev);
+        if (cadRequestedRef.current.has(p.id)) {
+          changedCadPids.push(p.id);
+        }
+      }
+    }
+    if (!changedCadPids.length) return;
+    for (const pid of changedCadPids) {
+      cadRequestedRef.current.delete(pid);
+      if (openPartsRef.current.has(pid)) {
+        ensureCadFiles(pid);
+      }
+    }
+  }, [projects, ensureCadFiles]);
 
   useEffect(() => {
     const changedPids = [];
@@ -343,10 +456,11 @@ export default function ProjectTree({
       } else {
         next.add(pid);
         ensurePlates(pid);
+        ensureCadFiles(pid);
       }
       return next;
     });
-  }, [ensurePlates]);
+  }, [ensurePlates, ensureCadFiles]);
 
   const handleSelectFromLocator = useCallback((pid) => {
     if (!pid) {
@@ -376,13 +490,14 @@ export default function ProjectTree({
       return next;
     });
     ensurePlates(pid);
+    ensureCadFiles(pid);
     requestAnimationFrame(() => {
       const el = partRefs.current.get(pid);
       if (el && typeof el.scrollIntoView === 'function') {
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
     });
-  }, [masters, ensurePlates]);
+  }, [masters, ensurePlates, ensureCadFiles]);
 
   const allNodeIds = useMemo(() => {
     const ids = [];
@@ -406,8 +521,11 @@ export default function ProjectTree({
   const expandAll = useCallback(() => {
     setOpenNodes(new Set(allNodeIds));
     setOpenParts(new Set(allPartIds));
-    for (const pid of allPartIds) ensurePlates(pid);
-  }, [allNodeIds, allPartIds, ensurePlates]);
+    for (const pid of allPartIds) {
+      ensurePlates(pid);
+      ensureCadFiles(pid);
+    }
+  }, [allNodeIds, allPartIds, ensurePlates, ensureCadFiles]);
 
   const collapseAll = useCallback(() => {
     setOpenNodes(new Set());
@@ -552,6 +670,28 @@ export default function ProjectTree({
     }
   }, []);
 
+  const handleOpenSolidCraft = useCallback(async (pid, payload, fallbackName) => {
+    setOpeningCad(pid);
+    showCadFeedback(pid, null);
+    try {
+      const res = await postJson('/api/solidcraft/open', { ...payload, enable_control: true });
+      if (!mountedRef.current) return;
+      const revText = res?.revision ? ` (${res.revision})` : '';
+      showCadFeedback(pid, {
+        type: 'ok',
+        text: `SolidCraft で開きました: ${res?.name || fallbackName}${revText}`,
+      });
+    } catch (e) {
+      if (!mountedRef.current) return;
+      showCadFeedback(pid, {
+        type: 'err',
+        text: e?.message || 'SolidCraft の起動に失敗しました',
+      });
+    } finally {
+      if (mountedRef.current) setOpeningCad('');
+    }
+  }, [showCadFeedback]);
+
   const revisionsByProject = useMemo(() => {
     const map = new Map();
     for (const r of models?.revisions || []) {
@@ -569,6 +709,25 @@ export default function ProjectTree({
 
   const totalParts = allPartIds.length;
   const hasMasterProduct = masters.some((m) => m.id === MASTER_ID);
+
+  const selectedStandalone = useMemo(() => {
+    if (!selectedId) return null;
+    for (const m of masters) {
+      if (m.id === MASTER_ID) continue;
+      for (const g of m.groups) {
+        const hit = g.items.find((it) => it.project.id === selectedId);
+        if (hit) {
+          return {
+            master: m,
+            group: g,
+            code: hit.code,
+            project: hit.project,
+          };
+        }
+      }
+    }
+    return null;
+  }, [masters, selectedId]);
 
   useEffect(() => {
     const el = layoutRef.current;
@@ -1175,6 +1334,24 @@ export default function ProjectTree({
                               const printCount = models?.print_counts_by_project?.[p.id] || 0;
                               const linkedRevs = revisionsByProject.get(p.id) || [];
                               const feedback = plateFeedback[p.id];
+                              const scFeedback = cadFeedback[p.id];
+                              const projCad = cadFilesCache[p.id];
+                              const projCadLatest = projCad?.status === 'ready' && projCad.files.length > 0 ? projCad.files[0] : null;
+                              const projCadAppOk = projCad?.appAvailable ?? wsCadState.appAvailable;
+                              const wsCadFile = cadFileResolver ? cadFileResolver(p.id) : null;
+                              const hasWsCad = Boolean(wsCadFile && wsCadState.appAvailable && wsCadState.files.has(wsCadFile));
+                              const canOpenProjCad = Boolean(projCadLatest && projCadAppOk);
+                              const canOpenCad = canOpenProjCad || hasWsCad;
+                              const cadRev = canOpenProjCad ? (projCadLatest.revision || '') : '';
+                              const cadTargetName = canOpenProjCad
+                                ? (projCadLatest.name || projCadLatest.relative_path)
+                                : (hasWsCad ? wsCadFile : '');
+                              const cadTitle = canOpenProjCad
+                                ? `最新の SolidCraft モデルを開く: ${cadTargetName}${cadRev ? ` (${cadRev})` : ''}`
+                                : hasWsCad
+                                  ? `ワークスペースの SolidCraft モデルを開く: ${wsCadFile}`
+                                  : '';
+                              const isOpeningCad = openingCad === p.id;
                               const plateTotalBadge =
                                 preparedPlates.length > 0
                                   ? `${preparedPlates.length} 盤`
@@ -1341,11 +1518,43 @@ export default function ProjectTree({
                                             {p.updated_at && <span>更新: <strong>{formatShortDate(p.updated_at)}</strong></span>}
                                           </div>
                                         </div>
-                                        <a className="ptree-detail-link" href={'#/projects/' + p.id}>
-                                          <span>詳細を開く</span>
-                                          <ArrowRight size={14} />
-                                        </a>
+                                        <div className="ptree-detail-actions">
+                                          {canOpenCad && (
+                                            <button
+                                              type="button"
+                                              className="ptree-sc-btn"
+                                              disabled={isOpeningCad}
+                                              title={cadTitle}
+                                              onClick={() => handleOpenSolidCraft(
+                                                p.id,
+                                                canOpenProjCad ? { pid: p.id, latest: true } : { workspace_file: wsCadFile },
+                                                cadTargetName,
+                                              )}
+                                            >
+                                              {isOpeningCad ? <Loader2 size={13} className="spin" /> : <ExternalLink size={13} />}
+                                              <span>
+                                                {isOpeningCad
+                                                  ? '起動中…'
+                                                  : `SolidCraft で開く${cadRev ? ` (${cadRev})` : ''}`}
+                                              </span>
+                                            </button>
+                                          )}
+                                          <a className="ptree-detail-link" href={'#/projects/' + p.id}>
+                                            <span>詳細を開く</span>
+                                            <ArrowRight size={14} />
+                                          </a>
+                                        </div>
                                       </div>
+
+                                      {scFeedback && (
+                                        <p
+                                          className={`ptree-sc-feedback ptree-feedback-${scFeedback.type}`}
+                                          role={scFeedback.type === 'err' ? 'alert' : 'status'}
+                                        >
+                                          {scFeedback.type === 'ok' ? <CheckCircle2 size={13} /> : <AlertCircle size={13} />}
+                                          <span>{scFeedback.text}</span>
+                                        </p>
+                                      )}
 
                                       {linkedRevs.length > 0 && (
                                         <div className="ptree-detail-section">
@@ -1596,30 +1805,56 @@ export default function ProjectTree({
           </div>
         )}
         {hasMasterProduct && (
-          <aside ref={locatorColRef} className="ptree-locator-col" aria-label="3D 組立位置マップ" data-theme={theme}>
-            <Suspense
-              fallback={
-                <div className="ptree-locator-loading">
-                  <Loader2 size={18} className="spin" />
-                  <span>3D 組立マップを読み込み中…</span>
-                </div>
-              }
-            >
-              <AssemblyLocator
-                projects={projects}
-                filamentOverrides={filamentOverrides}
-                selectedId={selectedId}
-                hoveredId={hoveredId}
-                hiddenIds={hiddenIds}
-                pinnedJigIds={pinnedJigIds}
-                onSelect={handleSelectFromLocator}
-                onHover={setHoveredId}
-                onTogglePart={togglePartVisibility}
-                onToggleGroup={handleToggleGroupByKey}
-                onShowAll={showAllParts}
-                theme={theme}
-              />
-            </Suspense>
+          <aside ref={locatorColRef} className="ptree-locator-col" aria-label={selectedStandalone ? `${selectedStandalone.project.id} 3D モデルプレビュー` : '3D 組立位置マップ'} data-theme={theme}>
+            {selectedStandalone ? (
+              <Suspense
+                fallback={
+                  <div className="ptree-locator-loading">
+                    <Loader2 size={18} className="spin" />
+                    <span>3D モデルを読み込み中…</span>
+                  </div>
+                }
+              >
+                <StandaloneModelPane
+                  project={selectedStandalone.project}
+                  code={selectedStandalone.code}
+                  masterLabel={selectedStandalone.master.label}
+                  theme={theme}
+                  filamentOverride={filamentOverrides.get(selectedStandalone.project.id) || null}
+                  cadEntry={cadFilesCache[selectedStandalone.project.id] || null}
+                  wsAppAvailable={wsCadState.appAvailable}
+                  openingCad={openingCad === selectedStandalone.project.id}
+                  cadFeedback={cadFeedback[selectedStandalone.project.id] || null}
+                  onEnsureCadFiles={ensureCadFiles}
+                  onOpenSolidCraft={handleOpenSolidCraft}
+                  onBackToAssembly={() => setSelectedId(null)}
+                />
+              </Suspense>
+            ) : (
+              <Suspense
+                fallback={
+                  <div className="ptree-locator-loading">
+                    <Loader2 size={18} className="spin" />
+                    <span>3D 組立マップを読み込み中…</span>
+                  </div>
+                }
+              >
+                <AssemblyLocator
+                  projects={projects}
+                  filamentOverrides={filamentOverrides}
+                  selectedId={selectedId}
+                  hoveredId={hoveredId}
+                  hiddenIds={hiddenIds}
+                  pinnedJigIds={pinnedJigIds}
+                  onSelect={handleSelectFromLocator}
+                  onHover={setHoveredId}
+                  onTogglePart={togglePartVisibility}
+                  onToggleGroup={handleToggleGroupByKey}
+                  onShowAll={showAllParts}
+                  theme={theme}
+                />
+              </Suspense>
+            )}
           </aside>
         )}
       </div>

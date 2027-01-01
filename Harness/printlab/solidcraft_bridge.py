@@ -398,31 +398,154 @@ def launch_solidcraft(
     }
 
 
+_WORKSPACE_CAD_EXTS = {'.sc', '.step', '.stp'}
+_WORKSPACE_CAD_SKIP_DIRS = {'.git', '.venv', 'venv', 'node_modules', '__pycache__', 'dist', 'build', 'tmp'}
+_BAD_BASENAME_RE = re.compile(r'[/\\:\x00]')
+_REV_DIR_RE = re.compile(r'(?:^|/)(v\d+)(?:/|$)', re.I)
+_REV_NUM_RE = re.compile(r'^v(\d+)$', re.I)
+
+
+def _rev_num(rev: str | None) -> int:
+    if not rev:
+        return -1
+    m = _REV_NUM_RE.fullmatch(rev)
+    return int(m.group(1)) if m else -1
+
+
+def _extract_revision(rel_posix: str) -> str | None:
+    m = _REV_DIR_RE.search(rel_posix)
+    return m.group(1).lower() if m else None
+
+
+def _validate_workspace_basename(name: str) -> str:
+    if not isinstance(name, str):
+        raise core.WorkflowError('Invalid CAD filename')
+    cleaned = name.strip()
+    if (
+        not cleaned
+        or cleaned != name
+        or len(cleaned) > 255
+        or cleaned in {'.', '..'}
+        or '..' in cleaned
+        or _BAD_BASENAME_RE.search(cleaned)
+        or Path(cleaned).name != cleaned
+        or Path(cleaned).suffix.lower() not in _WORKSPACE_CAD_EXTS
+    ):
+        raise core.WorkflowError(f'Invalid workspace CAD filename: {name!r}')
+    return cleaned
+
+
+def _iter_workspace_cad_candidates(cfg: dict[str, Any] | None = None):
+    from . import manuals
+    roots = manuals.configured_roots()
+    for root_idx, root in enumerate(roots):
+        if not root.is_dir():
+            continue
+        try:
+            root_resolved = root.resolve()
+        except OSError:
+            continue
+        for dirpath, dirnames, filenames in os.walk(root_resolved):
+            dirnames[:] = sorted(
+                d for d in dirnames
+                if d not in _WORKSPACE_CAD_SKIP_DIRS and not d.startswith('.')
+            )
+            base = Path(dirpath)
+            for fname in sorted(filenames):
+                if Path(fname).suffix.lower() not in _WORKSPACE_CAD_EXTS:
+                    continue
+                fp = base / fname
+                try:
+                    if fp.is_symlink() or not fp.is_file():
+                        continue
+                    resolved = fp.resolve()
+                    if not resolved.is_relative_to(root_resolved):
+                        continue
+                    st = resolved.stat()
+                except OSError:
+                    continue
+                yield root_idx, resolved, st
+
+
+def list_workspace_cad_files(cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """List allowlisted .sc/.step/.stp CAD files inside configured workspace roots (no host paths exposed)."""
+    best: dict[str, tuple[int, int, dict[str, Any]]] = {}
+    for root_idx, resolved, st in _iter_workspace_cad_candidates(cfg):
+        key = resolved.name.lower()
+        cand = (
+            st.st_mtime_ns,
+            -root_idx,
+            {'name': resolved.name, 'size': st.st_size, 'mtime_ns': st.st_mtime_ns},
+        )
+        prev = best.get(key)
+        if prev is None or (cand[0], cand[1]) > (prev[0], prev[1]):
+            best[key] = cand
+    return [best[k][2] for k in sorted(best)]
+
+
+def find_workspace_cad_file(name: str, cfg: dict[str, Any] | None = None) -> Path:
+    """Resolve a workspace CAD file strictly by basename inside manuals.configured_roots()."""
+    cleaned = _validate_workspace_basename(name)
+    target_key = cleaned.lower()
+    best: tuple[int, int, Path] | None = None
+    for root_idx, resolved, st in _iter_workspace_cad_candidates(cfg):
+        if resolved.name.lower() != target_key:
+            continue
+        cand = (st.st_mtime_ns, -root_idx, resolved)
+        if best is None or (cand[0], cand[1]) > (best[0], best[1]):
+            best = cand
+    if best is None:
+        raise core.WorkflowError(f'Workspace CAD file not found: {cleaned}')
+    return best[2]
+
+
 def list_project_cad_files(project_dir: Path) -> list[dict[str, Any]]:
-    """List SolidCraft-editable .sc / .step / .stp files inside a PrintLab project."""
+    """List SolidCraft-editable .sc/.step/.stp files inside a PrintLab project, latest revision first."""
     root = Path(project_dir)
+    current_rev: str | None = None
+    pj = root / 'project.json'
+    if pj.is_file():
+        try:
+            meta = core.read_json(pj, {})
+            raw_rev = meta.get('current_revision')
+            if isinstance(raw_rev, str) and re.fullmatch(r'v\d+', raw_rev.strip(), re.I):
+                current_rev = raw_rev.strip().lower()
+        except Exception:
+            current_rev = None
+
     found: list[dict[str, Any]] = []
-    exts = {'.sc', '.step', '.stp'}
     for sub in ('Design', 'Sources', 'Exports'):
         d = root / sub
         if not d.is_dir():
             continue
         for p in sorted(d.rglob('*')):
-            if p.is_file() and not p.is_symlink() and p.suffix.lower() in exts:
+            if p.is_file() and not p.is_symlink() and p.suffix.lower() in _WORKSPACE_CAD_EXTS:
                 try:
                     st = p.stat()
                 except OSError:
                     continue
+                rel = p.relative_to(root).as_posix()
+                rev = _extract_revision(rel)
+                primary = p.suffix.lower() == '.sc' and sub == 'Design'
                 found.append({
                     'name': p.name,
-                    'relative_path': p.relative_to(root).as_posix(),
+                    'relative_path': rel,
                     'category': sub,
                     'ext': p.suffix.lower(),
                     'size': st.st_size,
-                    'primary': p.suffix.lower() == '.sc' and sub == 'Design',
+                    'primary': primary,
+                    'revision': rev,
+                    'is_latest': False,
                 })
-    # Prioritize Design/*.sc first
-    found.sort(key=lambda r: (0 if r['primary'] else 1 if r['ext'] == '.sc' else 2, r['relative_path']))
+
+    def _sort_key(r: dict[str, Any]) -> tuple[int, int, str]:
+        is_current = bool(r['primary'] and current_rev and r['revision'] == current_rev)
+        tier = 0 if is_current else 1 if r['primary'] else 2 if r['ext'] == '.sc' else 3
+        return (tier, -_rev_num(r['revision']), r['relative_path'])
+
+    found.sort(key=_sort_key)
+    if found:
+        found[0]['is_latest'] = True
     return found
 
 
